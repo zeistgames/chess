@@ -411,3 +411,24 @@ extension AccountRaceTests {
         XCTAssertFalse(asked)
     }
 }
+
+
+extension FirstMoveTimeoutTests {
+    func testMalformedEngineReplyTriesAgainAndOffersAWayOn() async throws {
+        Core.shared.boot()
+        let e = try XCTUnwrap(Shelf.shared.engine(Shelf.bundledID))
+        let m = try await GameModel.begin(engine: e, player: "b", level: 1, adaptive: false)
+        defer { GameLog.shared.abandon(m.record.id) }
+        var calls = 0
+        m.think = { _ in
+            calls += 1
+            return calls == 1 ? ["pace": 0] : ["move": "e2e5"]
+        }
+        await m.resume()
+        for _ in 0..<100 where m.thinking { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(calls, 2)
+        XCTAssertNotNil(m.trouble)
+        XCTAssertTrue(m.record.moves.isEmpty)
+        XCTAssertFalse(m.thinking)
+    }
+}

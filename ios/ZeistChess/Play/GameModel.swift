@@ -547,7 +547,11 @@ final class GameModel {
                         args["clock"] = ["wtime": Int(c.remaining("w", at: now) * 1000), "btime": Int(c.remaining("b", at: now) * 1000), "winc": inc, "binc": inc]
                     }
                     let v = try await think(args)
-                    guard id == request, let move = (v as? [String: Any])?["move"] as? String else { return }
+                    guard id == request, !over else { return }
+                    guard let move = (v as? [String: Any])?["move"] as? String,
+                          snap.legal.contains(where: { $0.uci == move }) else {
+                        throw CoreError.failed("engine returned no legal move")
+                    }
                     if let e = Self.evaluation(v) { evals.append(e) }
                     if !rated, Self.gaveUp(evals, humanMode: UserDefaults.standard.bool(forKey: Self.humanKey)) {
                         thinking = false

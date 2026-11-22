@@ -55,8 +55,14 @@ export function sayClock(ms) {
 /** Where an adaptive game against this engine starts: its own record, else core's first level. */
 export function startingLevel(id) { return pref('level.' + id, null) ?? engine.levels.FIRST; }
 
+export class PackChangedError extends Error {}
+
 export class Play {
   constructor(record, entry, onChange = () => {}) {
+    if (!entry.packSHA || entry.packSHA !== record.packSHA ||
+        entry.manifest.id !== record.engineID || entry.manifest.version !== record.engineVersion) {
+      throw new PackChangedError();
+    }
     this.record = record;
     this.entry = entry;
     this.manifest = entry.manifest;

@@ -13,7 +13,7 @@ import * as shelf from './shelf.js';
 import * as log from './log.js';
 import * as account from './account.js';
 import * as material from './material.js';
-import { Play, sayClock } from './play.js';
+import { Play, PackChangedError, sayClock } from './play.js';
 import { Game, START } from '../core/rules.js';
 import { get as pref, set as setPref, BASE } from './store.js';
 
@@ -154,7 +154,13 @@ async function resume() {
   const entry = shelf.engine(ID);
   if (!g || g.engineID !== ID) { drawResume(); return; }
   if (!entry || !entry.installed) { note(`${DATA.name} isn't in this browser anymore. Play downloads it again and starts a game.`); $('resume').hidden = true; return; }
-  showGame(new Play(g, entry));
+  try {
+    showGame(new Play(g, entry));
+  } catch (error) {
+    if (!(error instanceof PackChangedError)) throw error;
+    note("This game used a different version of the engine. Play starts a new game.");
+    $('resume').hidden = true;
+  }
 }
 
 // The game

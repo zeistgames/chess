@@ -46,4 +46,18 @@ try {
   p.moved('w', 5);
   check(p.remaining('w', 5) === 0 && p.running === 'w', 'F18 a paused clock with no time left gives no increment');
 } catch (e) { console.log('FAIL could not load play.js: ' + e.message); fails++; }
+try {
+  const { Play } = await import(web + '/js/play.js');
+  const manifest = { id: 'engine', version: '1' };
+  const record = { moves: [], player: 'w', engineID: manifest.id, engineVersion: manifest.version, packSHA: 'original' };
+  const good = { manifest, packSHA: 'original', installed: true };
+  check(new Play(record, good).record === record, 'resume accepts the recorded pack');
+  for (const entry of [{ ...good, packSHA: 'different' }, { ...good, manifest: { ...manifest, version: '2' } }]) {
+    let refused = false;
+    try { new Play(record, entry); } catch { refused = true; }
+    check(refused, 'resume refuses an engine file set different from the recorded pack');
+  }
+
+} catch (e) { console.log('FAIL could not check resume: ' + e.message); fails++; }
+
 process.exit(fails ? 1 : 0);
