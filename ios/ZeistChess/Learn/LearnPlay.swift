@@ -117,28 +117,35 @@ final class GameCards {
     /// Asks core what is due after these moves, and lines up what has not been shown.
     func update(moves list: [String], player: String, fen: String, learn: Bool, over: Bool,
                 cards: (([String], String, String, Bool, Bool) async -> [PlayCard])? = nil) async {
+        let n = list.count
+        if n < moves || shown.values.contains(where: { $0 > n }) { rewind(to: n) }
+        else if n > moves, current != nil, shownAt < n { current = nil } // a card stays until the next move
+        moves = n
         asked += 1
         let ask = asked
         let got: [PlayCard]
         if let cards { got = await cards(list, player, fen, learn, over) }
         else { got = await LearnPlay.cards(moves: list, player: player, fen: fen, learn: learn, over: over) }
         guard ask == asked else { return }
-        let n = list.count
-        if n < moves {
-            // Moves taken back: cards resting on any of them go, and may come again.
-            shown = shown.filter { $0.value <= n }
-            waiting.removeAll { $0.card.shows > n }
-            if let c = current, c.card.shows > n { current = nil }
-        } else if n > moves, current != nil, shownAt < n {
-            current = nil   // a card stays until the next move
-        }
-        moves = n
         var keys = Set<String>()
         found = got.compactMap { LearnPlay.resolve($0) }.filter { keys.insert($0.key).inserted }
         for c in found where c.card.shows <= n && shown[c.key] == nil && current?.key != c.key && !waiting.contains(where: { $0.key == c.key }) {
             waiting.append(c)
         }
         if current == nil { next() }
+    }
+
+    /// A move taken back can no longer prove a card, even after the game is reopened.
+    func rewind(to ply: Int) {
+        asked += 1
+        moves = ply
+        let kept = shown.filter { $0.value <= ply }
+        if kept != shown {
+            shown = kept
+            defaults.set(shown, forKey: storeKey)
+        }
+        waiting.removeAll { $0.card.shows > ply }
+        if let c = current, c.card.shows > ply { current = nil }
     }
 
     func dismiss() {

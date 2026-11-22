@@ -758,6 +758,7 @@ final class GameModel {
                 snap = s
                 resetIDs()
                 record.moves = s.moves; record.san = s.san; record.fen = s.fen
+                if record.learn == true { GameCards.of(record.id).rewind(to: s.moves.count) }
                 GameLog.shared.save(record)
                 await refreshPositions()
                 engineIfDue()

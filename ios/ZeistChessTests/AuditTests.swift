@@ -482,3 +482,20 @@ extension GameOwnerTests {
         XCTAssertEqual(try GameLog.decoder.decode(GameRecord.self, from: Data(contentsOf: file)).moves, ["e2e4"])
     }
 }
+
+extension GameCardsAuditTests {
+    func testUndoPersistsTheRemovedCardAcrossRelaunch() async {
+        let defaults = UserDefaults(suiteName: "cards-\(UUID())")!
+        let id = UUID()
+        let fork = card("fork", ply: 9, shows: 12)
+        let fake: ([String], String, String, Bool, Bool) async -> [PlayCard] = { moves, _, _, _, _ in moves.count >= 12 ? [fork] : [] }
+        let g = GameCards(gameID: id, defaults: defaults)
+        let line = Array(repeating: "m", count: 12)
+        await g.update(moves: line, player: "w", fen: "", learn: true, over: false, cards: fake)
+        XCTAssertEqual(g.current?.key, "fork")
+        await g.update(moves: Array(line.dropLast()), player: "w", fen: "", learn: true, over: false, cards: fake)
+        let relaunch = GameCards(gameID: id, defaults: defaults)
+        await relaunch.update(moves: line, player: "w", fen: "", learn: true, over: false, cards: fake)
+        XCTAssertEqual(relaunch.current?.key, "fork")
+    }
+}
