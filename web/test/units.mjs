@@ -58,6 +58,18 @@ try {
     check(refused, 'resume refuses an engine file set different from the recorded pack');
   }
 
-} catch (e) { console.log('FAIL could not check resume: ' + e.message); fails++; }
+  const timed = new Play({
+    ...record, moves: ['e2e4'], san: ['e4'], timeControl: { base: 60, increment: 2 }, clockLeft: [60000, 10],
+  }, good);
+  timed.save = async () => {};
+  timed.clock.resume(0);
+  let readings = 0;
+  Object.defineProperty(performance, 'now', { configurable: true, value: () => ++readings === 1 ? 9 : 11 });
+  try {
+    const played = await timed.apply('e7e5', true);
+    check(played && timed.clock.running === 'w' && timed.record.clocks.at(-1) === 2001,
+      'the accepted move time also presses the clock, before the flag');
+  } finally { delete performance.now; }
+} catch (e) { console.log('FAIL could not check resume and clock: ' + e.message); fails++; }
 
 process.exit(fails ? 1 : 0);

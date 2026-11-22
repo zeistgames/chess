@@ -151,12 +151,13 @@ export class Play {
   async apply(uci, byEngine) {
     const side = this.game.turn();
     // A move from a side whose time has already run out is not played: its flag falls instead.
-    if (this.clock && this.clock.flagged() === side) { this.flag(side); return false; }
+    const pressedAt = now();
+    if (this.clock?.running === side && this.clock.remaining(side, pressedAt) <= 0) { this.flag(side); return false; }
     const rec = this.game.play(uci);
     if (!rec) { this.trouble = "That move couldn't be played."; this.changed(); return false; }
     if (this.clock) {
-      this.clock.moved(side);
-      this.record.clocks = [...(this.record.clocks || []), Math.round(this.clock.remaining(side))];
+      this.clock.moved(side, pressedAt);
+      this.record.clocks = [...(this.record.clocks || []), Math.round(this.clock.remaining(side, pressedAt))];
     }
     this.record.moves = [...this.record.moves, rec.uci];
     this.record.san = [...this.record.san, rec.san];

@@ -109,6 +109,7 @@ final class GameModel {
 
     /// The time for a steady clock: seconds since the phone started, unaffected by changes to the time of day.
     static func now() -> Double { ProcessInfo.processInfo.systemUptime }
+    var clockNow: @MainActor () -> Double = GameModel.now
 
     init(record: GameRecord, engine: Engine) {
         self.record = record
@@ -316,14 +317,15 @@ final class GameModel {
     private func play(_ uci: String, byEngine: Bool) async {
         guard (!busy || byEngine), !over else { return }
         // A move from a side whose time has already run out is not played: its flag falls instead.
-        if let c = clock, let side = c.flagged(at: Self.now()), side == snap.turn { flag(side); return }
+        let pressedAt = clockNow()
+        if let c = clock, let side = c.flagged(at: pressedAt), side == snap.turn { flag(side); return }
         busy = true
         defer { busy = false }
         let capture = snap.legal.first { $0.uci == uci }?.capture ?? false
         let before = snap
         let clockBefore = clock
         // The clock is pressed the moment the move is made.
-        let left = press(snap.turn)
+        let left = press(snap.turn, at: pressedAt)
         if byEngine { viewPly = nil } else { drawOffered = false }
         hint = nil
         notice = nil
@@ -352,9 +354,8 @@ final class GameModel {
     // MARK: The clock
 
     /// Presses the clock for the side that just moved. Returns its time left in milliseconds, for the log.
-    private func press(_ side: String) -> Int? {
+    private func press(_ side: String, at now: Double) -> Int? {
         guard var c = clock else { return nil }
-        let now = Self.now()
         c.moved(side, at: now)
         clock = c
         if side == record.player { warnedLow = c.remaining(side, at: now) <= c.control.lowTime ? warnedLow : false }

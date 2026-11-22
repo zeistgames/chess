@@ -432,3 +432,33 @@ extension FirstMoveTimeoutTests {
         XCTAssertFalse(m.thinking)
     }
 }
+
+extension FirstMoveTimeoutTests {
+    func testClockUsesTheMoveInstantEvenIfTimeRunsOutBeforeThePress() async throws {
+        Core.shared.boot()
+        let e = try XCTUnwrap(Shelf.shared.engine(Shelf.bundledID))
+        let start = GameModel.standardStart
+        let after = try await Core.shared.decode(Snapshot.self, "state", ["moves": ["e2e4"]])
+        var r = GameRecord(startFEN: start, fen: after.fen, player: "b", engineID: e.id, engineName: e.name,
+                           engineVersion: e.manifest.version, packSHA: e.packSHA, level: 1, adaptive: false,
+                           rating: nil, engineSettings: nil, seed: 1, appVersion: "test")
+        r.moves = after.moves
+        r.san = after.san
+        r.timeControl = TimeControl(base: 60, increment: 2)
+        r.clockLeft = [60_000, 60_000]
+        let m = GameModel(record: r, engine: e)
+        defer { m.leave(); GameLog.shared.abandon(m.record.id) }
+        m.think = { _ in throw CoreError.stale }
+        await m.resume()
+        let arrival = GameModel.now()
+        var readings = 0
+        m.clockNow = {
+            readings += 1
+            return readings == 1 ? arrival : arrival + 61
+        }
+        m.drop(from: try XCTUnwrap(Square.index("e7")), to: try XCTUnwrap(Square.index("e5")))
+        for _ in 0..<100 where m.record.moves.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(m.record.moves, ["e2e4", "e7e5"])
+        XCTAssertEqual(m.clock?.running, "w")
+    }
+}
