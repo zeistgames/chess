@@ -66,13 +66,19 @@ final class PuzzleSync {
     /// have moved on. Signed out or offline, nothing waits.
     func settleBriefly(_ seconds: Double = 2) async {
         guard !off, who() != nil else { return }
-        let t = Task { await self.sync() }
-        await withTaskGroup(of: Void.self) { g in
-            g.addTask { _ = await t.value }
-            g.addTask { try? await Task.sleep(for: .seconds(seconds)) }
-            await g.next()
-            g.cancelAll()
+        let (finished, signal) = AsyncStream<Void>.makeStream()
+        // Either event releases the caller. The sync can finish and merge after the puzzle opens.
+        Task {
+            await self.sync()
+            signal.finish()
         }
+        let timer = Task {
+            try? await Task.sleep(for: .seconds(seconds))
+            signal.finish()
+        }
+        defer { timer.cancel() }
+        var wait = finished.makeAsyncIterator()
+        _ = await wait.next()
     }
 
     /// Sends the whole queue and takes the account's answer. One runs at a time: a call during a run asks for one

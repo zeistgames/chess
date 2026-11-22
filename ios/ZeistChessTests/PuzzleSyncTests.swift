@@ -520,3 +520,23 @@ final class PuzzleSyncTests: XCTestCase {
         XCTAssertEqual(a?.dailyResults, [.init(day: 3, status: "kept", row: DailyRecord(id: "Mk3M5", missed: 1, on: 5))])
     }
 }
+
+
+extension PuzzleSyncTests {
+    func testFirstPuzzleWaitEndsWhileSyncStillRuns() async {
+        let (d, sync) = device()
+        change(d) { $0.finish("aaaaa", .solved, moves: "e2e4") }
+        let send = sync.send
+        var answered = false
+        sync.send = { body, token in
+            try await Task.sleep(for: .milliseconds(350))
+            answered = true
+            return try await send(body, token)
+        }
+        await sync.settleBriefly(0.02)
+        XCTAssertFalse(answered, "the first board can open while the request is still out")
+        for _ in 0..<100 where sync.changes == 0 { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(answered)
+        XCTAssertTrue(PuzzleProgress.load(d, owner: "o1").outgoing().isEmpty)
+    }
+}
