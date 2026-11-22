@@ -72,4 +72,31 @@ try {
   } finally { delete performance.now; }
 } catch (e) { console.log('FAIL could not check resume and clock: ' + e.message); fails++; }
 
+try {
+  const { all } = await import(web + '/js/log.js');
+  let opens = 0;
+  globalThis.indexedDB = {
+    open() {
+      const req = {};
+      if (++opens === 1) {
+        req.error = new Error('storage temporarily unavailable');
+        queueMicrotask(() => req.onerror());
+      } else {
+        req.result = {
+          transaction() {
+            const tx = { objectStore: () => ({ getAll: () => ({ result: [] }) }) };
+            queueMicrotask(() => tx.oncomplete());
+            return tx;
+          },
+        };
+        queueMicrotask(() => req.onsuccess());
+      }
+      return req;
+    },
+  };
+  await all().then(() => check(false, 'a failed open is reported'), () => check(true, 'a failed open is reported'));
+  const retried = await all().catch(() => null);
+  check(opens === 2 && Array.isArray(retried), 'the next log read opens storage again');
+} catch (e) { console.log('FAIL could not check the game log: ' + e.message); fails++; }
+
 process.exit(fails ? 1 : 0);

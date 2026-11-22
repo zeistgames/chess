@@ -83,6 +83,14 @@ struct GameScreen: View {
                     .transition(.opacity)
             }
         }
+        .safeAreaInset(edge: .bottom) {
+            if GameLog.shared.pendingWrites.contains(model.record.id) {
+                Text("This game hasn't been saved yet.")
+                    .font(Z.text(14.5)).foregroundStyle(Z.soft)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 16).padding(.bottom, 4)
+            }
+        }
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $help) { HelpSheet(model: model) }
         .task { await model.resume() }

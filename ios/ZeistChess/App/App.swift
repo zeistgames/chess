@@ -158,6 +158,7 @@ struct Root: View {
         .onChange(of: phase) { _, p in
             ReviewRequest.shared.movedOn()
             guard p == .active else { return }
+            GameLog.shared.retryWrites()
             ReviewRequest.shared.record(.opened)
             Task { await Account.shared.refresh(); await RatedFinishes.flush() }
         }

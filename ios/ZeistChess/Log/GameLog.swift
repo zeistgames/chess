@@ -110,6 +110,7 @@ final class GameLog {
 
     /// Every game kept on this device, whoever played it.
     private(set) var all: [GameRecord] = []
+    private(set) var pendingWrites: Set<UUID> = []
     /// Whose games are shown: the account signed in, or nil for a guest. Replaceable in tests.
     var viewer: @MainActor () -> String? = { Account.shared.owner }
     /// The games of whoever is signed in, and only those; signed out, only guest games. On a shared phone another
@@ -122,11 +123,14 @@ final class GameLog {
 
     func load() {
         try? FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+        retryWrites()
         let files = (try? FileManager.default.contentsOfDirectory(at: Self.folder, includingPropertiesForKeys: nil)) ?? []
         let d = Self.decoder
-        all = files.filter { $0.pathExtension == "json" }
+        let unsaved = all.filter { pendingWrites.contains($0.id) }
+        let saved = files.filter { $0.pathExtension == "json" }
             .compactMap { try? d.decode(GameRecord.self, from: Data(contentsOf: $0)) }
-            .sorted { $0.startedAt > $1.startedAt }
+            .filter { !pendingWrites.contains($0.id) }
+        all = (saved + unsaved).sorted { $0.startedAt > $1.startedAt }
     }
 
     /// The game still going, if any.
@@ -147,9 +151,24 @@ final class GameLog {
         }
         if r.finished, r.ending != "abandoned", r.account != nil, r.upload == nil { r.upload = "waiting" }
         if let i = all.firstIndex(where: { $0.id == r.id }) { all[i] = r } else { all.insert(r, at: 0) }
-        do { try Self.encoder.encode(r).write(to: Self.folder.appending(path: "\(r.id.uuidString).json"), options: .atomic) } catch {
-            print("game log: could not write \(r.id): \(error)")
+        write(r)
+    }
+
+    private func write(_ game: GameRecord) {
+        do {
+            try Self.encoder.encode(game).write(to: Self.folder.appending(path: "\(game.id.uuidString).json"), options: .atomic)
+            pendingWrites.remove(game.id)
+        } catch {
+            pendingWrites.insert(game.id)
+            print("game log: could not write \(game.id): \(error)")
         }
+    }
+
+    /// Keep the latest record until storage can accept it again.
+    func retryWrites() {
+        guard !pendingWrites.isEmpty else { return }
+        try? FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+        for game in all where pendingWrites.contains(game.id) { write(game) }
     }
 
     /// Games played signed out move to the account at sign-in: every guest game on this device, finished or not, joins
@@ -174,9 +193,7 @@ final class GameLog {
             g.accountHandle = nil
             if g.upload == "waiting" { g.upload = nil }
             all[i] = g
-            do { try Self.encoder.encode(g).write(to: Self.folder.appending(path: "\(g.id.uuidString).json"), options: .atomic) } catch {
-                print("game log: could not write \(g.id): \(error)")
-            }
+            write(g)
         }
     }
 

@@ -11,7 +11,7 @@ export const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 let dbp = null;
 function db() {
   if (!dbp) {
-    dbp = new Promise((resolve, reject) => {
+    const opening = new Promise((resolve, reject) => {
       const req = indexedDB.open('zeist-chess', 1);
       req.onupgradeneeded = () => {
         const s = req.result.createObjectStore('games', { keyPath: 'id' });
@@ -20,6 +20,8 @@ function db() {
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
+    dbp = opening;
+    opening.catch(() => { if (dbp === opening) dbp = null; });
   }
   return dbp;
 }

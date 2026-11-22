@@ -462,3 +462,23 @@ extension FirstMoveTimeoutTests {
         XCTAssertEqual(m.clock?.running, "w")
     }
 }
+
+extension GameOwnerTests {
+    func testFailedWriteIsRetriedWhenStorageReturns() throws {
+        let log = GameLog.shared
+        var r = record()
+        let file = GameLog.folder.appending(path: "\(r.id.uuidString).json")
+        defer { cleanUp([r.id]) }
+        log.save(r, owner: nil, handle: nil)
+        let older = try Data(contentsOf: file)
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+        r.moves = ["e2e4"]
+        log.save(r, owner: nil, handle: nil)
+        try FileManager.default.removeItem(at: file)
+        try older.write(to: file)
+        log.load()
+        XCTAssertEqual(stored(r.id)?.moves, ["e2e4"])
+        XCTAssertEqual(try GameLog.decoder.decode(GameRecord.self, from: Data(contentsOf: file)).moves, ["e2e4"])
+    }
+}
