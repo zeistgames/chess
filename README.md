@@ -83,18 +83,18 @@ Engines need Emscripten 6.0.9; see [`engines/README.md`](engines/README.md). The
 
 ## Privacy
 
-Engines, puzzles and lessons run on your device, and nothing needs an account. Two things leave the iPhone app unless you turn them off in Settings:
+Engines, puzzles and lessons run on your device and work without an account. The app counts screens opened, games started and finished, and puzzles solved. These counts contain no name, account identifier, or moves.
 
-- Usage counts, through Google Analytics, built without the advertising identifier: how often the app is opened, which engines and puzzles are played, how games end. They never include your moves or your name. Where the law asks for permission first (the EEA, the UK and Switzerland), the app asks once and counts nothing until you say yes.
-- Finished games against the Zeist engine, to make that engine better: the moves, the level, the result and the clock. They are sent with no account and nothing about you or your device. Signed in, the choice on your Zeist account also counts.
+- Count my visits in Settings lets Zeist remember visits from this installation when you play without an account. The app asks first in regions including the EEA, the UK, Switzerland and India, and when the device region is unknown. Elsewhere the guest code is on by default. Turning it off removes the code from your device and asks Zeist to remove its active server record when you next connect. Zeist counts active days separately for signed-in accounts.
+- If you share finished games against the Zeist engine in Settings, the app sends the moves, level, result and clock to help improve the engine. They are sent with no account and nothing about you or your device. Signed in, the choice on your Zeist account also counts.
 
 Signed in to a Zeist account, one more thing is shared, so your puzzles follow you between Zeist and Zeist Chess: which puzzles you solved or saw, where you are in them, and for the daily puzzle the days you finished and whether with a miss. The moves that solve a puzzle are sent to be checked and are not kept. Signed out, puzzle progress stays on the iPhone ([`ios/ZeistChess/Puzzles/PuzzleSync.swift`](ios/ZeistChess/Puzzles/PuzzleSync.swift)).
 
-What is sent is written out in [`ios/ZeistChess/App/Measure.swift`](ios/ZeistChess/App/Measure.swift) and [`ios/ZeistChess/Log/EngineGames.swift`](ios/ZeistChess/Log/EngineGames.swift). A build you make yourself has no analytics (the configuration file is not in this repository); game sharing works the same and has the same switch.
+What is sent is written out in [`ios/ZeistChess/App/Measure.swift`](ios/ZeistChess/App/Measure.swift) and [`ios/ZeistChess/Log/EngineGames.swift`](ios/ZeistChess/Log/EngineGames.swift).
 
 ## License
 
-Zeist Chess is free software under the [GNU Affero General Public License, version 3 or later](LICENSE). [An additional permission](LICENSE-EXCEPTION.md) covers linking the analytics library. The lessons are also licensed to Zeist by their copyright holder ([LICENSE-LESSONS.md](LICENSE-LESSONS.md)). Each engine, network, piece set and font keeps its own license, stated beside its files and in the app's Settings.
+Zeist Chess is free software under the [GNU Affero General Public License, version 3 or later](LICENSE). The lessons are also licensed to Zeist by their copyright holder ([LICENSE-LESSONS.md](LICENSE-LESSONS.md)). Each engine, network, piece set and font keeps its own license, stated beside its files and in the app's Settings.
 
 The puzzles come from the [Lichess puzzle database](https://database.lichess.org/#puzzles) (CC0), and the opening names from [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) (CC0). The default piece set is Zeist's own; the other two are by Colin M.L. Burnett and pirouetti. The fonts are Prata and Jost (SIL Open Font License).
 

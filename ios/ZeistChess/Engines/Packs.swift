@@ -276,7 +276,6 @@ final class Shelf {
                 }
                 self?.downloads[id] = nil
                 Feel.shared.select()
-                Measure.engineInstalled(id)
             } catch is CancellationError {
                 self?.downloads[id] = nil
             } catch {

@@ -65,6 +65,11 @@ struct Home: View {
     }
     private var current: GameRecord? { fresh ? nil : log.current.flatMap { shelf.engine($0.engineID)?.installed == true ? $0 : nil } }
 
+    private var canPresentVisitQuestion: Bool {
+        onboarded && phase == .active && session.tab == .play && path.isEmpty
+            && log.current == nil && !picking && !starting && !account.signedIn && !account.hasSession
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             header
@@ -83,6 +88,13 @@ struct Home: View {
             .frame(maxWidth: 460)
             .padding(.horizontal, 24)
             .padding(.bottom, 14)
+            if canPresentVisitQuestion && Measure.shared.questionVisible {
+                VisitQuestion()
+                    .frame(maxWidth: 460)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 6)
+                    .layoutPriority(1)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Z.ground.ignoresSafeArea())
@@ -105,6 +117,10 @@ struct Home: View {
             fresh = false
             settle()
         }
+        .onChange(of: canPresentVisitQuestion, initial: true) { _, show in
+            if show { Measure.shared.showQuestion() } else { Measure.shared.dismissQuestion() }
+        }
+        .onDisappear { Measure.shared.dismissQuestion() }
         .onChange(of: onboarded) { _, _ in settle(); Task { await refreshLevel() } }
         .onChange(of: phase) { _, p in if p == .active { shelf.refresh() } }
         .onChange(of: engineID) { _, _ in Task { await refreshLevel() } }

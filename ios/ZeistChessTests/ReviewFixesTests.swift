@@ -100,9 +100,9 @@ final class ReviewFixesTests: XCTestCase {
 
     // MARK: Consent
 
-    func testWhereTheLawAsksFirstNothingIsMeasuredUntilYes() {
-        for r in ["NL", "DE", "FR", "GB", "CH", "NO", "IS", "LI"] { XCTAssertTrue(Measure.mustAsk(region: r), r) }
-        for r in ["US", "IN", "JP", "BR", "CA", "AU"] { XCTAssertFalse(Measure.mustAsk(region: r), r) }
+    func testAskFirstRegionsNeedAnAnswerForAVisitorCode() {
+        for r in ["NL", "DE", "FR", "GB", "CH", "NO", "IS", "LI", "IN", "ZZ"] { XCTAssertTrue(Measure.mustAsk(region: r), r) }
+        for r in ["US", "JP", "BR", "CA", "AU"] { XCTAssertFalse(Measure.mustAsk(region: r), r) }
         XCTAssertTrue(Measure.mustAsk(region: nil), "a device that names no region is asked")
         XCTAssertFalse(Measure.allowed(saved: nil, mustAsk: true))
         XCTAssertTrue(Measure.allowed(saved: nil, mustAsk: false))

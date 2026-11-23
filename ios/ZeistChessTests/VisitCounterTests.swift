@@ -1,0 +1,107 @@
+import CryptoKit
+import XCTest
+@testable import ZeistChess
+
+@MainActor
+final class VisitCounterTests: XCTestCase {
+    func testGuestCanAnswerOnceAndTheAccountBatchCarriesNoCode() async throws {
+        let suite = "visits.test." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var guest = true
+        var sent: [Measure.Submission] = []
+        let measure = Measure(defaults: defaults, version: "2.0", country: { "IN" }, isGuest: { guest }) { body in
+            sent.append(body)
+            return .init(delivered: true, keepDays: 30)
+        }
+
+        measure.refresh()
+        XCTAssertNil(defaults.string(forKey: "visits.code"))
+        XCTAssertTrue(measure.canShowQuestion)
+        measure.showQuestion()
+        measure.showQuestion()
+        XCTAssertTrue(measure.questionVisible)
+        measure.answer(true)
+        XCTAssertFalse(measure.questionVisible)
+        XCTAssertFalse(measure.canShowQuestion)
+        let code = try XCTUnwrap(defaults.string(forKey: "visits.code"))
+        XCTAssertEqual(code.range(of: "^[A-Za-z0-9_-]{21}[AQgw]$", options: .regularExpression).map { String(code[$0]) }, code)
+
+        measure.record(.view)
+        measure.flush()
+        for _ in 0..<100 {
+            if sent.count == 2 { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        guest = false
+        measure.refresh()
+        measure.record(.view)
+        measure.flush()
+        for _ in 0..<100 {
+            if sent.count == 3 { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(sent.first { $0.choice != nil }?.choice, "yes")
+        let view = try XCTUnwrap(sent.first { $0.guest == true })
+        XCTAssertEqual(view.vid, code)
+        XCTAssertEqual(view.app, "chess")
+        XCTAssertEqual(view.version, "2.0")
+        XCTAssertEqual(view.events?.first?.game, "chess")
+        XCTAssertNil(sent.first { $0.guest == false }?.vid)
+        XCTAssertFalse(measure.canShowQuestion)
+    }
+
+    func testWithdrawalKeepsOnlyAHashUntilTheServerAcknowledgesIt() async throws {
+        let suite = "visits.test." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var sent: [Measure.Submission] = []
+        func counter() -> Measure {
+            Measure(defaults: defaults, version: "2.0", country: { "US" }, isGuest: { true }) { body in
+                sent.append(body)
+                return .init(delivered: sent.count > 1)
+            }
+        }
+        let offline = counter()
+        offline.reachabilityChanged(false)
+        offline.refresh()
+        let code = try XCTUnwrap(defaults.string(forKey: "visits.code"))
+        let hash = SHA256.hash(data: Data(code.utf8)).map { String(format: "%02x", $0) }.joined()
+        offline.record(.view)
+        offline.set(false)
+        XCTAssertNil(defaults.string(forKey: "visits.code"))
+        XCTAssertEqual(defaults.stringArray(forKey: "visits.withdrawals"), [hash])
+        XCTAssertTrue(sent.isEmpty)
+
+        let reopened = counter()
+        reopened.refresh()
+        for _ in 0..<100 {
+            if !sent.isEmpty { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(defaults.stringArray(forKey: "visits.withdrawals"), [hash])
+        reopened.reachabilityChanged(false)
+        reopened.reachabilityChanged(true)
+        for _ in 0..<100 {
+            if defaults.object(forKey: "visits.withdrawals") == nil { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertNil(defaults.object(forKey: "visits.withdrawals"))
+        XCTAssertEqual(sent.compactMap(\.forget), [hash, hash])
+        XCTAssertTrue(sent.allSatisfy { $0.vid == nil && $0.events == nil })
+    }
+
+    func testLegacyChoiceStillControlsTheNewCode() throws {
+        let suite = "visits.test." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(false, forKey: "measure.on")
+        let measure = Measure(defaults: defaults, version: "2.0", country: { "US" }, isGuest: { true }) { _ in
+            .init(delivered: false)
+        }
+        measure.refresh()
+        XCTAssertFalse(measure.on)
+        XCTAssertFalse(measure.canShowQuestion)
+        XCTAssertNil(defaults.string(forKey: "visits.code"))
+    }
+}

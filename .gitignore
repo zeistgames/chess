@@ -6,5 +6,5 @@ DerivedData/
 node_modules/
 ios/ZeistChess.xcodeproj/
 ios/screenshots/*.tmp
-ios/ZeistChess/GoogleService-Info.plist
+ios/ZeistChess/*Service-Info.plist
 ios/screenshots/

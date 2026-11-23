@@ -8,8 +8,22 @@ final class ConsentUITests: XCTestCase {
         app.launch()
         let no = app.buttons["consent-no"]
         XCTAssertTrue(no.waitForExistence(timeout: 15))
-        XCTAssertTrue(app.staticTexts["May we count your visits?"].exists)
-        XCTAssertTrue(app.buttons["consent-yes"].isHittable)
+        XCTAssertTrue(app.staticTexts["Can we see which games you come back for?"].exists)
+        XCTAssertTrue(app.buttons["Privacy"].isHittable)
+        let yes = app.buttons["consent-yes"]
+        let play = app.buttons["play"]
+        XCTAssertTrue(yes.isHittable)
+        XCTAssertTrue(play.isHittable)
+        XCTAssertGreaterThanOrEqual(no.frame.height, 44)
+        XCTAssertEqual(no.frame.width, yes.frame.width)
+        XCTAssertLessThan(no.frame.minX, yes.frame.minX)
+        XCTAssertFalse(play.frame.intersects(no.frame.union(yes.frame)))
+        XCTAssertFalse(app.buttons["The board, set up"].frame.intersects(no.frame.union(yes.frame)))
+        XCTAssertLessThan(yes.frame.maxY, app.tabBars.firstMatch.frame.minY)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "chess-play-consent"
+        shot.lifetime = .keepAlways
+        add(shot)
         if let path = ProcessInfo.processInfo.environment["CONSENT_SHOT"] {
             try XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: path))
         }

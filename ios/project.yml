@@ -14,20 +14,13 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1,2"
     ENABLE_USER_SCRIPT_SANDBOXING: NO
-packages:
-  Firebase:
-    url: https://github.com/firebase/firebase-ios-sdk
-    from: 13.2.0
 targets:
   ZeistChess:
     type: application
     platform: iOS
     sources:
       - path: ZeistChess
-    dependencies:
-      # Analytics without the advertising identifier.
-      - package: Firebase
-        product: FirebaseAnalyticsCore
+        excludes: ["*Service-Info.plist"]
     postBuildScripts:
       - name: Bundle core and the engines
         script: bash "$SRCROOT/scripts/bundle-core.sh"

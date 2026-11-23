@@ -99,6 +99,14 @@ final class GameModel {
     /// A rated game: no undo, hints or draw offers, and the engine never resigns or asks for a draw. It plays to its
     /// end on the board or a resignation, which is what Zeist checks.
     var rated: Bool { record.isRated }
+    private var sentStart = false
+    private var sentResult = false
+
+    private var belongsToViewer: Bool {
+        // The log stamps the owner on its saved copy. The board may have been opened before that stamp.
+        let log = GameLog.shared
+        return log.all.first { $0.id == record.id }.map(log.countsHere) ?? false
+    }
     /// While the engine thinks in a timed game, the player may enter one move ahead.
     var canPremove: Bool { timed && !over && snap.turn != record.player && viewPly == nil }
     /// The board drawn from White's side unless the player is Black, turned when the player flips it.
@@ -114,6 +122,9 @@ final class GameModel {
     init(record: GameRecord, engine: Engine) {
         self.record = record
         self.engine = engine
+        let initialSide = record.startFEN.split(separator: " ").dropFirst().first ?? "w"
+        let firstMoveByPlayer = initialSide == record.player ? 0 : 1
+        sentStart = record.moves.count > firstMoveByPlayer
         let board = Square.board(fromFEN: record.fen)
         snap = Snapshot(fen: record.fen, turn: record.fen.split(separator: " ").dropFirst().first.map(String.init) ?? "w",
                         board: board, legal: [], check: nil, last: record.moves.last, moves: record.moves, san: record.san, outcome: nil)
@@ -149,7 +160,6 @@ final class GameModel {
         if learn { rec.learn = true }
         GameLog.shared.save(rec)
         let m = GameModel(record: rec, engine: engine)
-        Measure.gameStarted(engine: engine.id, adaptive: adaptive, rating: rating != nil, level: level, clock: time?.name, side: player)
         _ = try? await Core.shared.call("newGame", ["engine": engine.coreArgs])
         return m
     }
@@ -177,7 +187,6 @@ final class GameModel {
             GameLog.shared.save(rec)
         }
         let m = GameModel(record: rec, engine: engine)
-        Measure.gameStarted(engine: engine.id, adaptive: false, rating: false, level: g.level, clock: nil, side: rec.player)
         _ = try? await Core.shared.call("newGame", ["engine": engine.coreArgs])
         return m
     }
@@ -191,6 +200,7 @@ final class GameModel {
         r.ending = "resigned"
         r.endedAt = Date()
         GameLog.shared.save(r)
+        if GameLog.shared.countsHere(r) { Measure.shared.record(.finish, mode: .rated, outcome: "loss") }
         // What comes of it is written to the log by RatedFinishes once Zeist answers.
         Task { _ = await RatedFinishes.send(id, moves: r.moves, resign: true, owner: by) }
     }
@@ -335,6 +345,10 @@ final class GameModel {
             let s = try await Core.shared.decode(Snapshot.self, "play", ["fen": record.startFEN, "moves": record.moves, "move": uci])
             guard !over else { return }
             if let left { record.clocks = (record.clocks ?? []) + [left] }
+            if !byEngine, !sentStart {
+                sentStart = true
+                if belongsToViewer { Measure.shared.record(.start, mode: rated ? .rated : .computer) }
+            }
             commit(s, from: before)
             if byEngine { engineMoves += 1; Feel.shared.reply(capture: capture) } else { Feel.shared.move(capture: capture) }
             if s.check != nil, s.outcome == nil { Feel.shared.check() }
@@ -809,11 +823,13 @@ final class GameModel {
         if outcome == "win" { Feel.shared.won() } else { Feel.shared.ended() }
         // A game counts only for its own account: one finished on a board left open after another signed in doesn't.
         // That board still shows the old owner's game until it is left; it is not closed on an account switch.
+        if !sentResult, belongsToViewer {
+            sentResult = true
+            Measure.shared.record(.finish, mode: rated ? .rated : .computer, outcome: outcome)
+        }
         if GameLog.shared.countsHere(record) {
             EngineGames.finished(record)
             GameCenter.shared.gameEnded(record, strongest: record.level >= 10 || (record.rating != nil && record.rating == engine.manifest.ratings?.upperBound))
-            Measure.gameEnded(engine: record.engineID, outcome: outcome, ending: o.reason, plies: record.moves.count, level: record.level,
-                              clock: record.timeControl?.name)
         }
         // A rating may be asked for after a win, once the result has been on the screen a moment (ReviewRequest decides).
         // A resigned game is not one played to its end. A win from a chosen position is not a moment to ask at, and

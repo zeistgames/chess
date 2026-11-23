@@ -9,7 +9,6 @@ struct SettingsScreen: View {
     @AppStorage(GameModel.queenKey) private var autoQueen = false
     @AppStorage(GameModel.humanKey) private var humanMode = false
     @AppStorage(GameModel.paceKey) private var pace = true
-    @State private var measure = Measure.on
     #if DEBUG
     @State private var reviewForced = false
     #endif
@@ -108,9 +107,9 @@ struct SettingsScreen: View {
 
                 section("Privacy")
                 VStack(alignment: .leading, spacing: 0) {
-                    toggle("Share usage with Zeist", $measure).accessibilityIdentifier("measure")
-                        .onChange(of: measure) { _, on in Measure.answer(on) }
-                    Text("How often the app is opened, which engines and puzzles are played, and how games end, measured with Google Analytics so Zeist Chess can be made better. It never includes your moves, your name or an advertising identifier.")
+                    toggle("Count my visits", Binding(get: { Measure.shared.on }, set: { Measure.shared.set($0) }))
+                        .accessibilityIdentifier("measure")
+                    Text("This lets Zeist remember visits from this device when you play without an account.")
                         .font(Z.text(13.5)).foregroundStyle(Z.dim).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
                     rule.padding(.top, 12)
                     toggle("Share my games against the Zeist engine", $shareGames).accessibilityIdentifier("share-games")

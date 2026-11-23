@@ -42,7 +42,7 @@ struct ZeistChessApp: App {
         #if DEBUG
         Debug.prepare()
         #endif
-        Measure.start()
+        Measure.shared.startMonitoring()
         GameCenter.shared.start()
     }
 
@@ -63,45 +63,22 @@ struct Root: View {
     @State private var session = Session.shared
     @AppStorage("onboarded") private var onboarded = false
     @Environment(\.scenePhase) private var phase
-    /// The consent line is up (Measure.swift).
-    @State private var asking = false
+    @State private var account = Account.shared
 
-    /// The consent line, at the foot of each place above the tab bar. The place makes room for it, so it never
-    /// covers the screen's main button (Play).
-    @ViewBuilder private var foot: some View {
-        if asking && onboarded {
-            consent.padding(.top, 4).padding(.bottom, 8).transition(.move(edge: .bottom).combined(with: .opacity))
+    private var viewedTab: Session.Place? {
+        guard onboarded, path.isEmpty else { return nil }
+        switch session.tab {
+        case .play, .puzzles, .learn: return session.tab
+        case .games: return nil
         }
     }
 
-    /// Asked once, where the law needs permission before usage may be measured; the same line as the main Zeist app's.
-    private var consent: some View {
-        HStack(spacing: 12) {
-            Text("May we count your visits?").font(Z.text(14)).foregroundStyle(Z.ink.opacity(0.8))
-            Spacer(minLength: 4)
-            // The pills are drawn 34 tall; each touch is 44, reaching 5 points past the pill above and below.
-            Button { answer(false) } label: {
-                Text("No").font(Z.medium(13)).foregroundStyle(Z.ink).padding(.horizontal, 14).frame(minWidth: 44).frame(height: 34).overlay(Capsule().stroke(Z.hair))
-                    .padding(.vertical, 5).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).padding(.vertical, -5).accessibilityIdentifier("consent-no")
-            Button { answer(true) } label: {
-                Text("Yes").font(Z.medium(13)).foregroundStyle(Z.ground).padding(.horizontal, 14).frame(minWidth: 44).frame(height: 34).background(Capsule().fill(Z.ink))
-                    .padding(.vertical, 5).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).padding(.vertical, -5).accessibilityIdentifier("consent-yes")
+    private func measure(_ route: Route) {
+        switch route {
+        case .game, .course, .chapter, .lesson, .themes, .theme, .today:
+            Measure.shared.record(.view)
+        case .settings, .games, .replay: break
         }
-        .padding(.leading, 18).padding(.trailing, 8).padding(.vertical, 8)
-        .background(Capsule().fill(.ultraThinMaterial).overlay(Capsule().fill(Z.raised.opacity(0.8))))
-        .overlay(Capsule().strokeBorder(Z.hair, lineWidth: 1))
-        .frame(maxWidth: 460)
-        .padding(.horizontal, 16)
-        .accessibilityElement(children: .contain)
-    }
-
-    private func answer(_ yes: Bool) {
-        Measure.answer(yes)
-        withAnimation(.spring(duration: 0.35)) { asking = false }
     }
 
     var body: some View {
@@ -109,34 +86,36 @@ struct Root: View {
             // The places sit in the system's tab bar, Liquid Glass on iOS 26, as in the main Zeist app.
             // A game, a replay and anything else pushed covers the bar.
             TabView(selection: $session.tab) {
-                Tab("Play", systemImage: "checkerboard.rectangle", value: Session.Place.play) { Home(path: $path).safeAreaInset(edge: .bottom, spacing: 0) { foot } }
-                Tab("Puzzles", systemImage: "puzzlepiece", value: Session.Place.puzzles) { PuzzleScreen(path: $path).safeAreaInset(edge: .bottom, spacing: 0) { foot } }
-                Tab("Learn", systemImage: "book", value: Session.Place.learn) { LearnScreen(path: $path).safeAreaInset(edge: .bottom, spacing: 0) { foot } }
-                Tab("Games", systemImage: "clock.arrow.circlepath", value: Session.Place.games) { GamesScreen(path: $path, tab: true).safeAreaInset(edge: .bottom, spacing: 0) { foot } }
+                Tab("Play", systemImage: "checkerboard.rectangle", value: Session.Place.play) { Home(path: $path) }
+                Tab("Puzzles", systemImage: "puzzlepiece", value: Session.Place.puzzles) { PuzzleScreen(path: $path) }
+                Tab("Learn", systemImage: "book", value: Session.Place.learn) { LearnScreen(path: $path) }
+                Tab("Games", systemImage: "clock.arrow.circlepath", value: Session.Place.games) { GamesScreen(path: $path, tab: true) }
             }
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: Route.self) { route in
-                    switch route {
-                    case .game:
-                        if let m = Session.shared.game { GameScreen(model: m, path: $path) } else { Home(path: $path) }
-                    case .settings: SettingsScreen()
-                    case .games: GamesScreen(path: $path)
-                    case .replay(let id): ReplayScreen(id: id)
-                    case .course(let id): CourseScreen(id: id, path: $path)
-                    case .chapter(let course, let id): ChapterScreen(course: course, id: id, path: $path)
-                    case .lesson(let id): LessonScreen(id: id, path: $path)
-                    case .themes: ThemesScreen(path: $path)
-                    case .theme(let id): ThemePuzzleScreen(id: id, path: $path)
-                    case .today(let day): TodayScreen(day: day, path: $path)
+                    Group {
+                        switch route {
+                        case .game:
+                            if let m = Session.shared.game { GameScreen(model: m, path: $path) } else { Home(path: $path) }
+                        case .settings: SettingsScreen()
+                        case .games: GamesScreen(path: $path)
+                        case .replay(let id): ReplayScreen(id: id)
+                        case .course(let id): CourseScreen(id: id, path: $path)
+                        case .chapter(let course, let id): ChapterScreen(course: course, id: id, path: $path)
+                        case .lesson(let id): LessonScreen(id: id, path: $path)
+                        case .themes: ThemesScreen(path: $path)
+                        case .theme(let id): ThemePuzzleScreen(id: id, path: $path)
+                        case .today(let day): TodayScreen(day: day, path: $path)
+                        }
                     }
+                    .onAppear { measure(route) }
                 }
         }
         .background(Z.ground.ignoresSafeArea())
-        .task(id: onboarded) {
-            guard onboarded, Measure.shouldAsk else { return }
-            try? await Task.sleep(for: .seconds(2.5))
-            if Measure.shouldAsk { withAnimation(.spring(duration: 0.4)) { asking = true } }
+        .onChange(of: viewedTab, initial: true) { _, next in
+            if next != nil { Measure.shared.record(.view) }
         }
+        .onChange(of: account.me) { Measure.shared.refresh() }
         .fullScreenCover(isPresented: Binding(get: { !onboarded }, set: { if !$0 { onboarded = true } })) {
             Onboarding { onboarded = true }
         }
@@ -157,7 +136,9 @@ struct Root: View {
         }
         .onChange(of: phase) { _, p in
             ReviewRequest.shared.movedOn()
+            if p == .background { Measure.shared.flush() }
             guard p == .active else { return }
+            Measure.shared.refresh()
             GameLog.shared.retryWrites()
             ReviewRequest.shared.record(.opened)
             Task { await Account.shared.refresh(); await RatedFinishes.flush() }

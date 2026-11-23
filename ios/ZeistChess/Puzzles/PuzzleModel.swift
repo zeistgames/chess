@@ -68,6 +68,8 @@ final class PuzzleModel: BoardModel {
     var pace: Double
     /// The result is already counted (a puzzle tried again after it ended counts once).
     private var counted = false
+    private var sentStart = false
+    private var visitMode: Measure.Mode { isDaily ? .dailyPuzzle : .puzzle }
     private var token = 0
     private var nextID = 0
     private var started = false
@@ -75,7 +77,6 @@ final class PuzzleModel: BoardModel {
     /// A first finish counted where it counts beyond this device's progress. Replaceable in tests.
     var report: @MainActor (Puzzle, PuzzleProgress.Result) -> Void = { p, r in
         GameCenter.shared.puzzleDone(solved: r != .shown, firstTry: r == .solved, band: p.band)
-        Measure.puzzleDone(band: p.band, result: r == .solved ? "solved" : r == .missed ? "solved_after_miss" : "shown")
         // A rating may be asked for at a milestone of puzzles solved (ReviewRequest decides).
         if r != .shown {
             ReviewRequest.shared.record(.solvedPuzzle)
@@ -312,6 +313,7 @@ final class PuzzleModel: BoardModel {
         puzzle = p
         played = []
         self.missed = missed
+        sentStart = missed
         usedShow = again ? usedShow : false
         if !again { result = nil; counted = false; flipped = false }
         selected = nil
@@ -358,6 +360,10 @@ final class PuzzleModel: BoardModel {
         do {
             let after = try await rules(p.fen, played + [uci])
             guard t == token else { return }
+            if !sentStart {
+                sentStart = true
+                Measure.shared.record(.start, mode: visitMode)
+            }
             let mate = after.outcome?.reason == "checkmate"
             if uci == expected || mate {
                 phase = .reply
@@ -463,8 +469,10 @@ final class PuzzleModel: BoardModel {
     }
 
     private func finish() {
-        guard let p = puzzle else { return }
+        guard phase != .done, let p = puzzle else { return }
         let r: PuzzleProgress.Result = usedShow ? .shown : missed ? .missed : .solved
+        if r == .shown { Measure.shared.record(.finish, mode: visitMode, outcome: "loss") }
+        else { Measure.shared.record(.solve, mode: visitMode) }
         result = r
         fresh()
         // A day's puzzle is recorded for its day at its first finish: solved, with or without a miss, or Show the
