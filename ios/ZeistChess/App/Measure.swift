@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import Network
 import Observation
+import UIKit
 
 @MainActor @Observable
 final class Measure {
@@ -83,7 +84,7 @@ final class Measure {
         isGuest: { !Account.shared.hasSession && !Account.shared.signedIn },
         enabled: !isTest, previewQuestion: preview
     ) { body in
-        guard let request = await request(for: body),
+        guard let request = await request(for: body, idiom: UIDevice.current.userInterfaceIdiom),
               let (_, response) = try? await Account.shared.fetch(request),
               let http = response as? HTTPURLResponse, http.statusCode == 204 else {
             return Receipt(delivered: false)
@@ -318,13 +319,13 @@ final class Measure {
         return Submission(version: version, region: code)
     }
 
-    nonisolated private static func request(for body: Submission) async -> URLRequest? {
+    nonisolated static func request(for body: Submission, idiom: UIUserInterfaceIdiom) async -> URLRequest? {
         var request = URLRequest(url: Hosts.page("api/analytics"), timeoutInterval: 10)
         request.httpMethod = "POST"
         request.httpShouldHandleCookies = false
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("1", forHTTPHeaderField: "X-Zeist-Analytics")
-        request.setValue("ZeistChess/\(body.version)", forHTTPHeaderField: "User-Agent")
+        request.setValue("ZeistChess/\(body.version) (\(idiom == .pad ? "iPad" : "iPhone"))", forHTTPHeaderField: "User-Agent")
         guard let data = try? JSONEncoder().encode(body), data.count <= 8192 else { return nil }
         request.httpBody = data
         return request

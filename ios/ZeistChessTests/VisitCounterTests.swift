@@ -116,6 +116,31 @@ final class VisitCounterTests: XCTestCase {
         XCTAssertEqual(answers, ["no"])
     }
 
+    func testTheAnalyticsRequestIdentifiesTheDeviceAndEncodesTheGameBatch() async throws {
+        let events: [Measure.PlayEvent] = [
+            .init(event: .view, mode: nil, outcome: nil),
+            .init(event: .start, mode: .computer, outcome: nil),
+            .init(event: .finish, mode: .computer, outcome: "win"),
+            .init(event: .solve, mode: .dailyPuzzle, outcome: nil),
+        ]
+        let batch = Measure.Submission(version: "1.0", region: "IN", events: events, guest: true,
+                                       vid: String(repeating: "A", count: 22), consent: "yes", sentAt: 1)
+        let phoneRequest = await Measure.request(for: batch, idiom: .phone)
+        let padRequest = await Measure.request(for: batch, idiom: .pad)
+        let phone = try XCTUnwrap(phoneRequest)
+        XCTAssertEqual(phone.value(forHTTPHeaderField: "User-Agent"), "ZeistChess/1.0 (iPhone)")
+        XCTAssertEqual(padRequest?.value(forHTTPHeaderField: "User-Agent"), "ZeistChess/1.0 (iPad)")
+        XCTAssertEqual(phone.value(forHTTPHeaderField: "X-Zeist-Analytics"), "1")
+        XCTAssertFalse(phone.httpShouldHandleCookies)
+        XCTAssertNil(phone.value(forHTTPHeaderField: "Authorization"))
+
+        let body = try XCTUnwrap(phone.httpBody)
+        let attachment = XCTAttachment(data: body, uniformTypeIdentifier: "public.json")
+        attachment.name = "chess-analytics-batch"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     func testLegacyChoiceStillControlsTheNewCode() throws {
         let suite = "visits.test." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
