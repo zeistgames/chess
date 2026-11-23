@@ -4,40 +4,57 @@ struct VisitQuestion: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Can we see which games you come back for?")
-                .font(Z.text(15))
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 8) {
-                Button {
-                    Measure.shared.dismissQuestion()
-                    openURL(Hosts.page("privacy"))
-                } label: {
-                    Text("Privacy").font(Z.medium(13)).underline()
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                option("No", yes: false)
-                option("Yes", yes: true)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                question.fixedSize()
+                buttons
             }
-            .buttonStyle(.plain)
+            VStack(alignment: .leading, spacing: 0) {
+                question
+                buttons
+            }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 4)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Z.raised, in: RoundedRectangle(cornerRadius: 14))
-        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Z.hair) }
+        .background(Z.raised, in: RoundedRectangle(cornerRadius: 10))
+        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Z.hair) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("visit-question")
     }
 
+    private var question: some View {
+        Text("Can we see which games you come back for?")
+            .font(Z.text(13))
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 4) {
+            Button {
+                Measure.shared.dismissQuestion()
+                openURL(Hosts.page("privacy"))
+            } label: {
+                pill("Privacy")
+            }
+            option("No", yes: false)
+            option("Yes", yes: true)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func pill(_ text: String) -> some View {
+        Text(text).font(Z.medium(12))
+            .padding(.horizontal, 6)
+            .frame(minWidth: 44, minHeight: 26)
+            .background { Capsule().strokeBorder(Z.hair) }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+    }
+
     private func option(_ title: String, yes: Bool) -> some View {
         Button { Measure.shared.answer(yes) } label: {
-            Text(title).font(Z.medium(13))
-                .frame(width: 48, height: 32)
-                .background { Capsule().strokeBorder(Z.hair) }
-                .frame(height: 44)
-                .contentShape(Rectangle())
+            pill(title)
         }
         .accessibilityIdentifier(yes ? "consent-yes" : "consent-no")
     }

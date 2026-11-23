@@ -55,6 +55,7 @@ struct Home: View {
     @State private var levelNow = 2
     @Environment(\.horizontalSizeClass) private var size
     @Environment(\.scenePhase) private var phase
+    @Environment(\.dynamicTypeSize) private var type
     /// The board sets itself up once per launch, never again.
     private static var setUpDone = false
     @State private var setUp = !Home.setUpDone
@@ -70,7 +71,7 @@ struct Home: View {
             && log.current == nil && !picking && !starting && !account.signedIn && !account.hasSession
     }
 
-    var body: some View {
+    private var playControls: some View {
         VStack(spacing: 0) {
             header
             Spacer(minLength: 12)
@@ -88,15 +89,31 @@ struct Home: View {
             .frame(maxWidth: 460)
             .padding(.horizontal, 24)
             .padding(.bottom, 14)
-            if canPresentVisitQuestion && Measure.shared.questionVisible {
-                VisitQuestion()
-                    .frame(maxWidth: 460)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 6)
-                    .layoutPriority(1)
+        }
+    }
+
+    private var showingVisitQuestion: Bool { canPresentVisitQuestion && Measure.shared.questionVisible }
+
+    var body: some View {
+        Group {
+            if showingVisitQuestion && type.isAccessibilitySize {
+                ScrollView { playControls }
+                    .defaultScrollAnchor(.bottom)
+            } else {
+                playControls
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if showingVisitQuestion {
+                VisitQuestion()
+                    .frame(maxWidth: 620)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 4)
+                    .frame(maxWidth: .infinity)
+                    .background(Z.ground)
+            }
+        }
         .background(Z.ground.ignoresSafeArea())
         .foregroundStyle(Z.ink)
         .toolbar(.hidden, for: .navigationBar)
