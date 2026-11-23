@@ -48,6 +48,7 @@ struct Home: View {
     @State private var drawn = Bool.random() ? "w" : "b"
     private var nextSide: String { switch side { case .white: "w"; case .black: "b"; case .either: drawn } }
     @State private var picking = false
+    @State private var readingPrivacy = false
     /// Set when the picker changes while a game is in progress: Play then starts a fresh game.
     @State private var fresh = false
     @State private var starting = false
@@ -68,7 +69,7 @@ struct Home: View {
 
     private var canPresentVisitQuestion: Bool {
         onboarded && phase == .active && session.tab == .play && path.isEmpty
-            && log.current == nil && !picking && !starting && !account.signedIn && !account.hasSession
+            && log.current == nil && !picking && !readingPrivacy && !starting && !account.signedIn && !account.hasSession
     }
 
     private var playControls: some View {
@@ -106,7 +107,10 @@ struct Home: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if showingVisitQuestion {
-                VisitQuestion()
+                VisitQuestion {
+                    readingPrivacy = true
+                    Measure.shared.closeQuestionForPrivacy()
+                }
                     .frame(maxWidth: 620)
                     .padding(.horizontal, 10)
                     .padding(.bottom, 4)
@@ -124,6 +128,9 @@ struct Home: View {
                         gameInProgress: log.current,
                         changed: { if log.current != nil { fresh = true } },
                         more: { picking = false; session.settingsAt = "engines"; session.openSettings = true })
+        }
+        .sheet(isPresented: $readingPrivacy) {
+            VisitPrivacyPage { readingPrivacy = false }.ignoresSafeArea()
         }
         .task {
             shelf.refresh()

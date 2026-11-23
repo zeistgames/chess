@@ -1,7 +1,8 @@
+import SafariServices
 import SwiftUI
 
 struct VisitQuestion: View {
-    @Environment(\.openURL) private var openURL
+    let openPrivacy: () -> Void
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -31,10 +32,7 @@ struct VisitQuestion: View {
 
     private var buttons: some View {
         HStack(spacing: 4) {
-            Button {
-                Measure.shared.dismissQuestion()
-                openURL(Hosts.page("privacy"))
-            } label: {
+            Button(action: openPrivacy) {
                 pill("Privacy")
             }
             option("No", yes: false)
@@ -57,5 +55,29 @@ struct VisitQuestion: View {
             pill(title)
         }
         .accessibilityIdentifier(yes ? "consent-yes" : "consent-no")
+    }
+}
+
+struct VisitPrivacyPage: UIViewControllerRepresentable {
+    let done: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onClose: done) }
+
+    func makeUIViewController(context: Context) -> SFSafariViewController {
+        let browser = SFSafariViewController(url: Hosts.page("privacy"))
+        browser.delegate = context.coordinator
+        return browser
+    }
+
+    func updateUIViewController(_ browser: SFSafariViewController, context: Context) {
+        context.coordinator.onClose = done
+    }
+
+    final class Coordinator: NSObject, SFSafariViewControllerDelegate {
+        var onClose: () -> Void
+
+        init(onClose: @escaping () -> Void) { self.onClose = onClose }
+
+        func safariViewControllerDidFinish(_ controller: SFSafariViewController) { onClose() }
     }
 }

@@ -179,6 +179,12 @@ final class Measure {
         reportAnswer(yes ? "yes" : "no")
     }
 
+    func closeQuestionForPrivacy() {
+        guard questionVisible else { return }
+        questionVisible = false
+        save(nil)
+    }
+
     func dismissQuestion() {
         guard questionVisible else { return }
         questionVisible = false
@@ -196,9 +202,9 @@ final class Measure {
         }
     }
 
-    private func save(_ answer: Consent) {
+    private func save(_ answer: Consent?) {
         consent = answer
-        if enabled || previewQuestion { defaults.set(answer.rawValue, forKey: Setting.consent) }
+        if enabled || previewQuestion { defaults.set(answer?.rawValue, forKey: Setting.consent) }
     }
 
     private func code() -> String? {

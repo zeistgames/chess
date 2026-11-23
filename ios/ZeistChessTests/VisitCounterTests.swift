@@ -91,6 +91,31 @@ final class VisitCounterTests: XCTestCase {
         XCTAssertTrue(sent.allSatisfy { $0.vid == nil && $0.events == nil })
     }
 
+    func testPrivacyReturnsToAnUnansweredQuestion() async throws {
+        let suite = "visits.test." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var answers: [String] = []
+        let counter = Measure(defaults: defaults, version: "1.0", country: { "IN" }, isGuest: { true }) { body in
+            if let choice = body.choice { answers.append(choice) }
+            return .init(delivered: true)
+        }
+        counter.showQuestion()
+        counter.closeQuestionForPrivacy()
+        counter.dismissQuestion()
+        XCTAssertFalse(counter.questionVisible)
+        XCTAssertTrue(counter.canShowQuestion)
+        XCTAssertNil(defaults.object(forKey: "visits.consent"))
+        counter.showQuestion()
+        XCTAssertTrue(counter.questionVisible)
+        counter.answer(false)
+        for _ in 0..<100 {
+            if !answers.isEmpty { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(answers, ["no"])
+    }
+
     func testLegacyChoiceStillControlsTheNewCode() throws {
         let suite = "visits.test." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
