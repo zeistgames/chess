@@ -109,7 +109,7 @@ struct SettingsScreen: View {
                 VStack(alignment: .leading, spacing: 0) {
                     toggle("Count my visits", Binding(get: { Measure.shared.on }, set: { Measure.shared.set($0) }))
                         .accessibilityIdentifier("measure")
-                    Text("This lets Zeist remember visits from this device when you play without an account.")
+                    Text("Lets Zeist remember your visits from this device when you play without an account.")
                         .font(Z.text(13.5)).foregroundStyle(Z.dim).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
                     rule.padding(.top, 12)
                     toggle("Share my games against the Zeist engine", $shareGames).accessibilityIdentifier("share-games")
