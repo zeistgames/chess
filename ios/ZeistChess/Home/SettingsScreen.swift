@@ -107,11 +107,14 @@ struct SettingsScreen: View {
 
                 section("Privacy")
                 VStack(alignment: .leading, spacing: 0) {
-                    toggle("Count my visits", Binding(get: { Measure.shared.on }, set: { Measure.shared.set($0) }))
-                        .accessibilityIdentifier("measure")
-                    Text("Lets Zeist remember your visits from this device when you play without an account.")
-                        .font(Z.text(13.5)).foregroundStyle(Z.dim).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
-                    rule.padding(.top, 12)
+                    // Only guests have a visit code: signed in, Zeist counts the account itself, so there is nothing to switch.
+                    if !Account.shared.signedIn && !Account.shared.hasSession {
+                        toggle("Count my visits", Binding(get: { Measure.shared.on }, set: { Measure.shared.set($0) }))
+                            .accessibilityIdentifier("measure")
+                        Text("Lets Zeist remember your visits from this device when you play without an account.")
+                            .font(Z.text(13.5)).foregroundStyle(Z.dim).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
+                        rule.padding(.top, 12)
+                    }
                     toggle("Share my games against the Zeist engine", $shareGames).accessibilityIdentifier("share-games")
                         .onChange(of: shareGames) { _, _ in EngineGames.apply() }
                     Text("To help the Zeist engine play better. Only the game is sent: its moves, the level, the result and the clock. Nothing about you is sent, and it needs no account. Turn it off here at any time.")
