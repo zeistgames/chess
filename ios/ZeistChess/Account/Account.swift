@@ -51,6 +51,14 @@ final class Account: NSObject, ASWebAuthenticationPresentationContextProviding {
     var owner: String? { me?.owner }
     /// A session is held, whether or not Zeist has been heard from yet.
     var hasSession: Bool { Keychain.token != nil }
+    /// A new account that has no username yet: it chooses one before anything else (UsernameScreen).
+    var needsHandle: Bool { me != nil && (me?.needs_handle == true || me?.handle == nil) }
+    /// How many sheets that sign-in can start from are on screen (SignInSheet, and any sheet it sits on). The username
+    /// screen waits until they have all gone: UIKit refuses to present it over a sheet that is still closing, and it
+    /// would then never come up for a new account.
+    var signInSheets = 0
+    /// Whether the username screen shows (Root): a new account with no username, and nothing in the way.
+    var asksForHandle: Bool { needsHandle && signInSheets == 0 }
 
     private override init() {
         super.init()
@@ -105,6 +113,37 @@ final class Account: NSObject, ASWebAuthenticationPresentationContextProviding {
         return true
     }
 
+    /// Why a username can't be had, or nil when it is free (GET /api/handles/<name>).
+    func handleProblem(_ handle: String) async -> String? {
+        var req = URLRequest(url: Self.base.appending(path: "/api/handles/\(handle)"), timeoutInterval: 15)
+        if let token = Keychain.token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        struct R: Decodable { var ok: Bool; var message: String? }
+        guard let (data, response) = try? await fetch(req), (response as? HTTPURLResponse)?.statusCode == 200,
+              let r = try? JSONDecoder().decode(R.self, from: data) else { return "Can't check right now." }
+        return r.ok ? nil : (r.message ?? "That username isn't available.")
+    }
+
+    /// Takes a username for the account signed in (PUT /api/me/handle). Returns why it didn't, or nil once it has.
+    func claim(_ handle: String) async -> String? {
+        guard let token = Keychain.token else { return "That didn't save. Try again." }
+        var req = URLRequest(url: Self.base.appending(path: "/api/me/handle"), timeoutInterval: 20)
+        req.httpMethod = "PUT"
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["handle": handle])
+        struct Problem: Decodable { var message: String? }
+        guard let (data, response) = try? await fetch(req), let status = (response as? HTTPURLResponse)?.statusCode else {
+            ReviewRequest.shared.record(.trouble)
+            return "That didn't save. Try again."
+        }
+        guard (200..<300).contains(status) else {
+            return (try? JSONDecoder().decode(Problem.self, from: data))?.message ?? "That didn't save. Try again."
+        }
+        await refresh()
+        Feel.shared.select()
+        return nil
+    }
+
     private func keep(_ u: Me) {
         me = u
         UserDefaults.standard.set(try? JSONEncoder().encode(u), forKey: "account.me")
@@ -129,6 +168,9 @@ final class Account: NSObject, ASWebAuthenticationPresentationContextProviding {
         problem = nil
         busy = true
         defer { busy = false }
+        #if DEBUG
+        if let stub = SignUpStub.signIn { await stub(); return }
+        #endif
         var c = URLComponents(url: Self.base.appending(path: "/auth/\(provider)"), resolvingAgainstBaseURL: false)!
         c.queryItems = [URLQueryItem(name: "return", value: "/app")]
         do {

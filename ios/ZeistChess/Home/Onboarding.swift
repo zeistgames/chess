@@ -62,6 +62,11 @@ struct Onboarding: View {
         .foregroundStyle(Z.ink)
         .task { shelf.refresh() }
         .sheet(isPresented: $signingIn) { SignInSheet() }
+        // A new account made here ends the introduction, so its username screen can come up next (Account.asksForHandle).
+        .onChange(of: Account.shared.needsHandle) { _, n in if n { finish() } }
+        // The introduction is a full-screen page: counted like a sign-in sheet until it has gone.
+        .onAppear { Account.shared.signInSheets += 1 }
+        .onDisappear { Account.shared.signInSheets = max(0, Account.shared.signInSheets - 1) }
     }
 
     @ViewBuilder private var page: some View {

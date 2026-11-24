@@ -111,6 +111,8 @@ struct Root: View {
                     .onAppear { measure(route) }
                 }
         }
+        // A new account's username, over everything once no sheet or the introduction is in the way.
+        .fullScreenCover(isPresented: .constant(account.asksForHandle)) { UsernameScreen() }
         .background(Z.ground.ignoresSafeArea())
         .onChange(of: viewedTab, initial: true) { _, next in
             if next != nil { Measure.shared.record(.view) }

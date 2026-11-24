@@ -38,6 +38,8 @@ import SwiftUI
 ///   -autoplay           your moves are played for you by the strongest Stockfish Lite (live checks of whole games)
 ///   -rated-lose <start,finish>  Zeist's answer to a rated start or finish is lost once each: the request reaches
 ///                       Zeist, and the app hears nothing (live checks of the retries)
+///   -signup-stub        Sign in makes a stand-in new account with no username (never reaches Zeist): for the
+///                       username screen's UI tests. A username named "taken" is refused.
 ///   -rated-stub <games>,<rating>  signed in to a stand-in for Zeist that plays rated games here and never reaches
 ///                       it: the account has played <games> rated games, at <rating> once ranked (0: not ranked)
 @MainActor
@@ -59,6 +61,7 @@ enum Debug {
         // With -zeist-site (Hosts.swift): a session of that test server's, in place of signing in through its pages.
         if args.contains("-zeist-site"), let t = value("-zeist-token") { Keychain.token = t }
         if let v = value("-rated-stub") { RatedStub.install(v) }
+        if args.contains("-signup-stub") { SignUpStub.install() }
         if let v = value("-rated-lose") { RatedLose.install(Set(v.split(separator: ",").map(String.init))) }
         if args.contains("-human") { UserDefaults.standard.set(true, forKey: GameModel.humanKey) }
         if args.contains("-review-now") { ReviewRequest.shared.forceNext() }
@@ -191,6 +194,43 @@ enum RatedStub {
         let ranked = games >= Rated.untilRanked && rating > 0
         let r = ranked ? #""rating":\#(rating),"record":{"won":\#(games / 2),"drawn":\#(games / 10),"lost":\#(games - games / 2 - games / 10)},"# : ""
         return Data(#"{"ok":true,\#(r)"games":\#(games),"rank_level":\#(ranked ? 3 : 0),"rank_name":"\#(ranked ? "Amateur" : "New")","until_ranked":\#(max(0, Rated.untilRanked - games)),"level":\#(ranked ? 3 : 2)}"#.utf8)
+    }
+}
+/// A stand-in for Zeist's sign-in, account and usernames: signing in makes a new account that has no username yet.
+@MainActor
+enum SignUpStub {
+    static var signIn: (@MainActor () async -> Void)?
+    static var handle: String?
+
+    static func install() {
+        Account.shared.fetch = { req in
+            let path = req.url!.path
+            func answer(_ body: String, _ status: Int = 200) -> (Data, URLResponse) {
+                (Data(body.utf8), HTTPURLResponse(url: req.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+            }
+            switch path {
+            case "/api/me":
+                guard Keychain.token == "signup-stub" else { return answer(#"{"user":null}"#) }
+                if let h = handle { return answer(#"{"user":{"handle":"\#(h)","owner":"stub-new","chess_archive":false}}"#) }
+                return answer(#"{"user":{"owner":"stub-new","needs_handle":true,"chess_archive":false}}"#)
+            case "/api/me/handle":
+                let body = (try? JSONSerialization.jsonObject(with: req.httpBody ?? Data())) as? [String: Any]
+                handle = body?["handle"] as? String
+                return answer(#"{"ok":true}"#)
+            case "/auth/signout":
+                handle = nil
+                return answer("{}")
+            default:
+                if path.hasPrefix("/api/handles/") {
+                    return path.hasSuffix("/taken") ? answer(#"{"ok":false,"message":"That username is taken."}"#) : answer(#"{"ok":true}"#)
+                }
+                return answer("{}", 404)
+            }
+        }
+        signIn = {
+            Keychain.token = "signup-stub"
+            await Account.shared.refresh()
+        }
     }
 }
 #endif

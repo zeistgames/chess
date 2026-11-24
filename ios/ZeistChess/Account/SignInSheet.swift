@@ -34,6 +34,9 @@ struct SignInSheet: View {
         .presentationCornerRadius(30)
         .presentationDragIndicator(.visible)
         .onChange(of: account.signedIn) { _, on in if on { dismiss() } }
+        // Counted until it has gone, so a new account's username screen comes up after it (Account.asksForHandle).
+        .onAppear { account.signInSheets += 1 }
+        .onDisappear { account.signInSheets = max(0, account.signInSheets - 1) }
     }
 
     private var terms: AttributedString {

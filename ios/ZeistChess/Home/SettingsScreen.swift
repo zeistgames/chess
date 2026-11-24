@@ -150,6 +150,8 @@ struct SettingsScreen: View {
                     .padding(.top, 6)
                     Text("Version \(GameRecord.appVersion)").font(Z.text(13)).foregroundStyle(Z.dim).padding(.top, 6)
                 }
+
+                AccountEnd().padding(.top, 34)
             }
             .frame(maxWidth: 620, alignment: .leading)
             .padding(.horizontal, 20)
@@ -408,10 +410,6 @@ struct EngineRow: View {
 /// Signed out: one quiet line and Sign in. Signed in: who you are, and Sign out.
 struct AccountPanel: View {
     @State private var account = Account.shared
-    @State private var confirmOut = false
-    @State private var confirmDelete = false
-    @State private var deleting = false
-    @State private var deleteFailed = false
     @State private var showRating = false
     @State private var book = RatingBook.shared
 
@@ -433,13 +431,6 @@ struct AccountPanel: View {
                         else { Text("Choose a username on \(Hosts.primary).").font(Z.text(14)).foregroundStyle(Z.soft) }
                     }
                     Spacer()
-                    Button("Sign out") { confirmOut = true }
-                        .buttonStyle(Pill(small: true))
-                        .disabled(deleting)
-                        .confirmationDialog("Sign out of Zeist?", isPresented: $confirmOut, titleVisibility: .visible) {
-                            Button("Sign out", role: .destructive) { Task { await account.signOut() } }
-                            Button("Stay signed in", role: .cancel) {}
-                        } message: { Text("Your games stay on this iPhone.") }
                 }
                 Button { Feel.shared.select(); showRating = true } label: {
                     HStack {
@@ -458,6 +449,32 @@ struct AccountPanel: View {
                 .task { await book.refresh() }
                 Text("Your games are kept on this iPhone under your account. Rated games count toward one rating, here and in Zeist.")
                     .font(Z.text(13.5)).foregroundStyle(Z.dim).fixedSize(horizontal: false, vertical: true)
+            }
+        } else {
+            SignInLine()
+        }
+    }
+}
+
+/// The end of Settings, signed in: Sign out, then Delete your account, last (as in Zeist).
+struct AccountEnd: View {
+    @State private var account = Account.shared
+    @State private var confirmOut = false
+    @State private var confirmDelete = false
+    @State private var deleting = false
+    @State private var deleteFailed = false
+
+    var body: some View {
+        if account.signedIn {
+            VStack(alignment: .leading, spacing: 12) {
+                Button("Sign out") { confirmOut = true }
+                    .buttonStyle(Pill(small: true))
+                    .disabled(deleting)
+                    .accessibilityIdentifier("sign-out")
+                    .confirmationDialog("Sign out of Zeist?", isPresented: $confirmOut, titleVisibility: .visible) {
+                        Button("Sign out", role: .destructive) { Task { await account.signOut() } }
+                        Button("Stay signed in", role: .cancel) {}
+                    } message: { Text("Your games stay on this iPhone.") }
                 Button {
                     confirmDelete = true
                 } label: {
@@ -485,8 +502,6 @@ struct AccountPanel: View {
                     Button("OK", role: .cancel) {}
                 } message: { Text("Your account was not deleted. Check your connection and try again.") }
             }
-        } else {
-            SignInLine()
         }
     }
 }

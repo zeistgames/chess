@@ -134,6 +134,11 @@ struct PickerSheet: View {
         .presentationCornerRadius(30)
         .presentationDragIndicator(.visible)
         .task(id: engineID) { adaptiveAt = await GameModel.startingLevel(engineID) }
+        // Rated's Sign in opens over this sheet. A new account closes it too, and it is counted like a sign-in sheet, so
+        // the username screen comes up over Play once both have gone (Account.asksForHandle).
+        .onChange(of: account.needsHandle) { _, n in if n { dismiss() } }
+        .onAppear { account.signInSheets += 1 }
+        .onDisappear { account.signInSheets = max(0, account.signInSheets - 1) }
         .task(id: ratedNext) { if ratedNext { await book.refresh() } }
         .animation(.easeOut(duration: 0.2), value: ratedNext)
     }
