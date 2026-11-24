@@ -77,11 +77,15 @@ final class Account: NSObject, ASWebAuthenticationPresentationContextProviding {
         var req = URLRequest(url: Self.base.appending(path: "/api/me"), timeoutInterval: 15)
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         guard let (data, response) = try? await fetch(req),
-              (response as? HTTPURLResponse)?.statusCode == 200 else { return false }
-        struct Answer: Decodable { var user: Me? }
-        guard let a = try? JSONDecoder().decode(Answer.self, from: data) else { return false }
+              let status = (response as? HTTPURLResponse)?.statusCode else { return false }
         // An answer counts only for the session it was asked for: a newer sign-in (or sign-out) since then wins.
         guard Keychain.token == token else { return false }
+        if status == 401 {
+            forget()
+            return true
+        }
+        struct Answer: Decodable { var user: Me? }
+        guard status == 200, let a = try? JSONDecoder().decode(Answer.self, from: data) else { return false }
         if let u = a.user { keep(u) } else { forget() }
         return true
     }
@@ -163,6 +167,17 @@ final class Account: NSObject, ASWebAuthenticationPresentationContextProviding {
         UserDefaults.standard.removeObject(forKey: "account.me")
     }
 
+    private let signInFailed = "That sign-in didn't go through. Try again."
+
+    private func restrictionMessage() async -> String {
+        struct Notice: Decodable { var message: String }
+        let req = URLRequest(url: Self.base.appending(path: "/auth/restriction"), timeoutInterval: 10)
+        guard let (data, response) = try? await fetch(req),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let notice = try? JSONDecoder().decode(Notice.self, from: data) else { return signInFailed }
+        return notice.message
+    }
+
     /// provider: "apple" or "google".
     func signIn(_ provider: String) async {
         problem = nil
@@ -176,15 +191,24 @@ final class Account: NSObject, ASWebAuthenticationPresentationContextProviding {
         do {
             let back = try await webSignIn(c.url!)
             let items = URLComponents(url: back, resolvingAgainstBaseURL: false)?.queryItems ?? []
-            if items.contains(where: { $0.name == "error" }) { throw PackError("refused") }
+            if let refusal = items.first(where: { $0.name == "error" }) {
+                guard refusal.value == "account_restricted" else { throw PackError("refused") }
+                problem = await restrictionMessage()
+                return
+            }
             guard let code = items.first(where: { $0.name == "code" })?.value else { throw PackError("no code") }
             var req = URLRequest(url: Self.base.appending(path: "/auth/app/exchange"), timeoutInterval: 20)
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: ["code": code])
-            let (data, _) = try await URLSession.shared.data(for: req)
-            struct Exchange: Decodable { var ok: Bool; var token: String? }
-            guard let x = try? JSONDecoder().decode(Exchange.self, from: data), x.ok, let token = x.token else { throw PackError("exchange") }
+            let (data, _) = try await fetch(req)
+            struct Exchange: Decodable { var ok: Bool; var token: String?; var error: String?; var message: String? }
+            let exchange = try JSONDecoder().decode(Exchange.self, from: data)
+            if exchange.error == "account_restricted" {
+                problem = exchange.message ?? signInFailed
+                return
+            }
+            guard exchange.ok, let token = exchange.token else { throw PackError("exchange") }
             Keychain.token = token
             await refresh()
             if me == nil { throw PackError("me") }
@@ -192,7 +216,7 @@ final class Account: NSObject, ASWebAuthenticationPresentationContextProviding {
         } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin {
             return
         } catch {
-            problem = "That sign-in didn't go through. Try again."
+            problem = signInFailed
             ReviewRequest.shared.record(.trouble)
         }
     }
