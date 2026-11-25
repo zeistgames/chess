@@ -3,6 +3,7 @@ import SwiftUI
 /// Signing in to Zeist: a sheet from the bottom, opened by the button that asked for it.
 struct SignInSheet: View {
     @State private var account = Account.shared
+    @State private var showingTerms = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -22,7 +23,14 @@ struct SignInSheet: View {
             }
             .disabled(account.busy)
             .padding(.top, 24)
-            if let p = account.problem { Text(p).font(Z.text(14)).foregroundStyle(Z.soft).padding(.top, 12) }
+            if let p = account.problem {
+                Text(notice(p)).font(Z.text(14)).foregroundStyle(Z.soft).tint(Z.ink).padding(.top, 12)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .environment(\.openURL, OpenURLAction { _ in
+                        showingTerms = true
+                        return .handled
+                    })
+            }
             Text(terms).font(Z.text(13)).foregroundStyle(Z.dim).tint(Z.soft)
                 .padding(.top, 18).fixedSize(horizontal: false, vertical: true)
         }
@@ -30,13 +38,25 @@ struct SignInSheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(Z.ink)
         .presentationBackground(Z.raised)
-        .presentationDetents([.height(330)])
+        .presentationDetents([.height(account.problem == nil ? 330 : 405)])
+        .sheet(isPresented: $showingTerms) {
+            InAppBrowser(url: Hosts.page("terms"), done: { showingTerms = false }).ignoresSafeArea()
+        }
         .presentationCornerRadius(30)
         .presentationDragIndicator(.visible)
         .onChange(of: account.signedIn) { _, on in if on { dismiss() } }
         // Counted until it has gone, so a new account's username screen comes up after it (Account.asksForHandle).
         .onAppear { account.signInSheets += 1 }
         .onDisappear { account.signInSheets = max(0, account.signInSheets - 1) }
+    }
+
+    private func notice(_ message: String) -> AttributedString {
+        var text = AttributedString(message)
+        if message == Account.restrictedSignIn, let range = text.range(of: "terms") {
+            text[range].link = Hosts.page("terms")
+            text[range].underlineStyle = .single
+        }
+        return text
     }
 
     private var terms: AttributedString {

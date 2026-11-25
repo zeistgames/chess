@@ -58,13 +58,14 @@ struct VisitQuestion: View {
     }
 }
 
-struct VisitPrivacyPage: UIViewControllerRepresentable {
+struct InAppBrowser: UIViewControllerRepresentable {
+    let url: URL
     let done: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(onClose: done) }
 
     func makeUIViewController(context: Context) -> SFSafariViewController {
-        let browser = SFSafariViewController(url: Hosts.page("privacy"))
+        let browser = SFSafariViewController(url: url)
         browser.delegate = context.coordinator
         return browser
     }

@@ -130,7 +130,7 @@ struct Home: View {
                         more: { picking = false; session.settingsAt = "engines"; session.openSettings = true })
         }
         .sheet(isPresented: $readingPrivacy) {
-            VisitPrivacyPage { readingPrivacy = false }.ignoresSafeArea()
+            InAppBrowser(url: Hosts.page("privacy")) { readingPrivacy = false }.ignoresSafeArea()
         }
         .task {
             shelf.refresh()

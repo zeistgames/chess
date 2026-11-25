@@ -167,16 +167,8 @@ final class Account: NSObject, ASWebAuthenticationPresentationContextProviding {
         UserDefaults.standard.removeObject(forKey: "account.me")
     }
 
+    static let restrictedSignIn = "This account is suspended for breaking Zeist's terms."
     private let signInFailed = "That sign-in didn't go through. Try again."
-
-    private func restrictionMessage() async -> String {
-        struct Notice: Decodable { var message: String }
-        let req = URLRequest(url: Self.base.appending(path: "/auth/restriction"), timeoutInterval: 10)
-        guard let (data, response) = try? await fetch(req),
-              (response as? HTTPURLResponse)?.statusCode == 200,
-              let notice = try? JSONDecoder().decode(Notice.self, from: data) else { return signInFailed }
-        return notice.message
-    }
 
     /// provider: "apple" or "google".
     func signIn(_ provider: String) async {
@@ -193,7 +185,7 @@ final class Account: NSObject, ASWebAuthenticationPresentationContextProviding {
             let items = URLComponents(url: back, resolvingAgainstBaseURL: false)?.queryItems ?? []
             if let refusal = items.first(where: { $0.name == "error" }) {
                 guard refusal.value == "account_restricted" else { throw PackError("refused") }
-                problem = await restrictionMessage()
+                problem = Self.restrictedSignIn
                 return
             }
             guard let code = items.first(where: { $0.name == "code" })?.value else { throw PackError("no code") }
@@ -202,10 +194,10 @@ final class Account: NSObject, ASWebAuthenticationPresentationContextProviding {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: ["code": code])
             let (data, _) = try await fetch(req)
-            struct Exchange: Decodable { var ok: Bool; var token: String?; var error: String?; var message: String? }
+            struct Exchange: Decodable { var ok: Bool; var token: String?; var error: String? }
             let exchange = try JSONDecoder().decode(Exchange.self, from: data)
             if exchange.error == "account_restricted" {
-                problem = exchange.message ?? signInFailed
+                problem = Self.restrictedSignIn
                 return
             }
             guard exchange.ok, let token = exchange.token else { throw PackError("exchange") }
