@@ -22,8 +22,8 @@ struct ThemeBoard: Equatable, Sendable {
     var marks: BoardMarks { BoardMarks(LessonMarks(squares: rings, arrows: arrows)) }
 }
 
-/// The daily puzzle list, from puzzles/daily.json: the first day, and puzzles in a fixed order that only grows.
-/// Without a start (missing or null in the file: the daily waits for Zeist's launch) there is no daily at all.
+/// The daily puzzle list, from puzzles/daily.json: puzzles in a fixed order that only grows. The file's start is
+/// read but not used: the start is Zeist's (DailyFrom), and without one there is no daily at all.
 struct PuzzleDailyList: Equatable, Sendable {
     let start: String?
     let puzzles: [Puzzle]
@@ -130,13 +130,14 @@ enum DailyCalendar {
         return d.formatted(f)
     }
 
-    /// The daily's first day: the file's, or in a debug build the one given with -daily-start (none for no start).
-    @MainActor static func start(of list: PuzzleDailyList?) -> String? {
-        guard let list else { return nil }
+    /// The daily's first day: Zeist's (DailyFrom), or in a debug build the one given with -daily-start (none for no
+    /// start). Nil without a list, so a copy with no daily.json has no daily whatever Zeist says.
+    @MainActor static func start(of list: PuzzleDailyList?, _ defaults: UserDefaults = .standard) -> String? {
+        guard list != nil else { return nil }
         #if DEBUG
         if let s = Debug.value("-daily-start") { return parse(s) != nil ? s : nil }
         #endif
-        return list.start
+        return DailyFrom.current(defaults)
     }
 
     /// Today's day number, or nil when there is no daily today (no list, no start, or before the start).

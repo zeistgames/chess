@@ -124,6 +124,7 @@ struct Root: View {
         .task {
             Core.shared.boot()
             ReviewRequest.shared.record(.opened)
+            Task { await DailyFrom.refresh() }
             await Account.shared.refresh()
             await EngineGames.flush()
             await RatedFinishes.flush()
@@ -144,6 +145,7 @@ struct Root: View {
             GameLog.shared.retryWrites()
             ReviewRequest.shared.record(.opened)
             Task { await Account.shared.refresh(); await RatedFinishes.flush() }
+            Task { await DailyFrom.refresh() }
         }
         .onChange(of: path) { _, _ in ReviewRequest.shared.movedOn() }
         .onChange(of: session.tab) { _, _ in ReviewRequest.shared.movedOn() }

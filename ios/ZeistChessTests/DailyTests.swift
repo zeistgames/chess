@@ -111,7 +111,7 @@ final class DailyCalendarTests: XCTestCase {
         XCTAssertNil(PuzzleExtras.daily(Data(#"{"start":"2026-11-16","puzzles":[["x"]]}"#.utf8)), "one bad row refuses the list")
     }
 
-    /// The daily waits for its start: missing or null in the file, there is no daily at all.
+    /// The file's start is read leniently (missing, null or a date); the start used is Zeist's (DailyFromTests).
     @MainActor func testNoStartNoDaily() throws {
         let row = #"["OLkBj","7Q/4kpN1/4p3/3p4/5PKP/8/8/3q4 w - - 1 55","g4g5 d1g1 g5h6 g1g6",2,3]"#
         let missing = try XCTUnwrap(PuzzleExtras.daily(Data(#"{"puzzles":[\#(row)]}"#.utf8)))

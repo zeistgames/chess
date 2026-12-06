@@ -55,7 +55,7 @@ final class PuzzleExtrasUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["daily-note"].exists, "the line on how a missed day can still count")
     }
 
-    /// No start in daily.json (simulated with -daily-start none), or today before the start: no Today entry at all.
+    /// No start from Zeist (held; simulated with -daily-start none), or today before the start: no Today entry at all.
     func testNoDailyWithoutAStart() throws {
         for args in [["-daily-start", "none"], ["-daily-start", "2026-11-16", "-today", "2026-11-15"]] {
             let app = XCUIApplication()

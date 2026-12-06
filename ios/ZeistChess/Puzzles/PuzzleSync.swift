@@ -14,6 +14,8 @@ final class PuzzleSync {
 
     /// Goes up whenever an answer changed what is kept, so a screen showing the record reads it again.
     private(set) var changes = 0
+    /// Something else changed what is kept (the daily's start, and with it the daily records): screens read again.
+    func reread() { changes += 1 }
 
     /// The network: POST /api/chess/puzzles/progress with the session token, answering the body and the status.
     /// Replaced in tests, which never reach Zeist.
