@@ -16,7 +16,7 @@
 
 - Copy is plain American English. No em-dashes, no slogans, never the word "new".
 - The look is Zeist's: graphite and bone, Prata for titles, Jost for text, pill buttons, ivory and ebony pieces.
-- The web and `core/` have no build step for app code.
+- The web and `core/` have no build step for app code, except the rules and Zeist's computer: `core/build-wasm.sh` builds them from Rust into `core/wasm`, and the built files are committed.
 - A design change comes with screenshots.
 - Product decisions are one person's taste; a change that goes against how the app works today needs a reason.
 

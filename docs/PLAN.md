@@ -6,7 +6,7 @@ How Zeist Chess is put together. License facts for each engine are in its folder
 
 | Folder | What | Notes |
 |---|---|---|
-| `core/` | Plain JavaScript, no build step: chess rules behind one interface, the engine host (one Web Worker per engine, UCI text in and out), levels and adaptive difficulty. | Shared later by the web app. Rules use chess.js (BSD-2) as a stand-in until the Zeist rules arrive from the main repo; nothing outside `core/rules.js` may call chess.js. |
+| `core/` | Chess rules behind one interface, the engine host (one Web Worker per engine, UCI text in and out), levels and adaptive difficulty. Plain JavaScript, except the rules, which come from the Zeist chess crate (`core/crate`, Rust) built to WebAssembly in `core/wasm`. | Shared with the web app. The old rules on chess.js (BSD-2) stay in `core/rules-legacy.js` for comparison only; nothing else may call chess.js. |
 | `ios/` | SwiftUI app, iOS 18+, bundle `st.zei.Chess`, xcodegen. Native board and screens. A hidden WKWebView runs `core/` and the engines. | Engine files are served to the web view by a `WKURLSchemeHandler` from the app bundle or Application Support. |
 | `engines/` | One folder per engine: `build.sh`, patches, `README.md` with source, version and license. Output goes to `engines/dist/<id>/` (git-ignored). | `engines/STATUS.md` records what built, what failed and why. |
 

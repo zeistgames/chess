@@ -51,7 +51,7 @@ Every level of every engine has been measured against Maia 3, which plays like a
 
 | Folder | What |
 |---|---|
-| `core/` | Plain JavaScript shared by every app: the rules behind one interface, the engine host, levels and adaptive difficulty, opening names, board themes and piece sets as data. |
+| `core/` | Shared by every app: the rules behind one interface, the engine host, levels and adaptive difficulty, opening names, board themes and piece sets as data. The rules and Zeist's computer come from the Zeist chess crate (`core/crate`, Rust), built to WebAssembly in `core/wasm`. The rest is plain JavaScript. |
 | `core/lessons/` | The lessons, as data, and the checker that proves every move in them. Format: [`docs/LESSONS.md`](docs/LESSONS.md). Curriculum: [`docs/LEARN.md`](docs/LEARN.md). |
 | `core/learn/` | Learn as you play: the code that recognizes an opening or a pattern in a game, and the games it is tested on. |
 | `engines/` | One folder per engine: a build script, patches and license notes. Built packs go to `engines/dist/`. |
