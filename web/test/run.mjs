@@ -50,6 +50,17 @@ const DESKTOP = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }
 let failures = 0;
 const results = [];
 let currentPage = null;
+// Waits for the start screen's 32 pieces. A locator count, not waitForFunction: WebKit polls a function by
+// evaluating a string, which the pages' content security policy refuses, and the board appears only once the rules'
+// WebAssembly has loaded.
+async function pieces(page, timeout = 15000) {
+  const until = Date.now() + timeout;
+  while (await page.locator('#still .zcp').count() !== 32) {
+    if (Date.now() > until) throw new Error('the start screen has no full board');
+    await page.waitForTimeout(50);
+  }
+}
+
 async function step(browser, name, fn) {
   try { await fn(); results.push(`  ok    ${browser}: ${name}`); console.log(`ok    ${browser}: ${name}`); return true; } catch (e) {
     failures++;
@@ -237,7 +248,7 @@ async function run(name) {
     assert(res.ok(), 'status ' + res.status());
     const csp = res.headers()['content-security-policy'] || '';
     assert(csp.includes("default-src 'self'") && csp.includes("'wasm-unsafe-eval'"), 'CSP: ' + csp);
-    await page.waitForFunction(() => document.querySelectorAll('#still .zcp').length === 32);
+    await pieces(page);
     assert((await page.textContent('#opponent b')).trim() === 'Stockfish Lite', 'name');
     // Search and share cards
     const seo = JSON.parse(fs.readFileSync(path.join(web, 'seo.json'), 'utf8'));
@@ -463,7 +474,7 @@ async function run(name) {
     const p = await d.newPage();
     currentPage = p;
     await p.goto(A.url + 'stockfish-lite/');
-    await p.waitForFunction(() => document.querySelectorAll('#still .zcp').length === 32);
+    await pieces(p);
     await p.click('#lvls [data-level="6"]');
     await shot(p, `${name}-desktop-01-start-stockfish-lite`);
     await p.goto(A.url + 'maia/');

@@ -19,13 +19,13 @@ const board = fen => Game.fromMoves([], fen).board();
 check(material.canMate('w', board('k7/p1KB3p/8/8/8/8/8/8 b - - 0 1')) === true, 'F19 lone bishop against pawns can mate');
 check(material.canMate('w', board('k7/8/2KB4/8/8/8/8/8 b - - 0 1')) === false, 'F19 king and bishop against bare king is a draw');
 check(material.canMate('w', board('k7/8/2K5/8/8/8/8/8 b - - 0 1')) === false, 'F19 bare king is a draw');
-check(material.canMate('w', board('kn6/8/2KN4/8/8/8/8/8 b - - 0 1')) === true, 'F19 knight against knight can mate');
+check(material.canMate('w', board('kn6/2K5/3N4/8/8/8/8/8 b - - 0 1')) === true, 'F19 knight against knight can mate');
 // Bishops all on one color can never mate (review of F19).
 check(material.canMate('w', board('k7/8/2K5/8/8/8/1B6/B7 b - - 0 1')) === false, 'F19 two bishops on one color against a bare king');
 check(material.canMate('w', board('kb6/8/2K5/8/8/8/8/B7 b - - 0 1')) === false, 'F19 king and bishop against king and bishop, same color');
 check(material.canMate('w', board('k7/8/2K5/8/8/8/B7/B7 b - - 0 1')) === true, 'F19 two bishops on opposite colors');
 check(material.canMate('w', board('k1b5/8/2K5/8/8/8/8/B7 b - - 0 1')) === true, 'F19 bishops of opposite colors, one each');
-check(material.canMate('w', board('kn6/8/2K5/8/8/8/1B6/B7 b - - 0 1')) === true, 'F19 a knight to block with');
+check(material.canMate('w', board('kn6/2K5/8/8/8/8/1B6/B7 b - - 0 1')) === true, 'F19 a knight to block with');
 // What Settings shows beside an engine (review of 2026-11-19, 18): both licenses, and its own folder as the source.
 try {
   const shelf = await import(web + '/js/shelf.js');
