@@ -52,7 +52,7 @@ const RESERVED = new Set(['engines', 'js', 'core', 'fonts', 'pieces', 'z', 'inde
 // 1. core
 const coreOut = path.join(pub, 'core');
 fs.rmSync(coreOut, { recursive: true, force: true });
-for (const name of ['rules.js', 'host.js', 'levels.js', 'board-themes.json', 'vendor']) {
+for (const name of ['rules.js', 'wasm', 'host.js', 'levels.js', 'board-themes.json', 'vendor']) {
   fs.cpSync(path.join(repo, 'core', name), path.join(coreOut, name), { recursive: true });
 }
 

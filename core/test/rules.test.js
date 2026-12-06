@@ -94,7 +94,7 @@ test('threefold repetition', () => {
 });
 
 test('fifty-move rule', () => {
-  const g = new Game('8/8/8/8/8/2k5/8/K1R5 w - - 99 80');
+  const g = new Game('8/8/8/8/8/3k4/8/K1R5 w - - 99 80');
   assert.equal(g.outcome(), null);
   g.play('c1c2');
   assert.equal(g.outcome().reason, 'fifty-move');

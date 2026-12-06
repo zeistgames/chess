@@ -1,0 +1,15 @@
+[package]
+name = "zeist_chess"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "AGPL-3.0-or-later"
+description = "The rules of chess: positions, legal moves, FEN, SAN and how a game ends."
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[profile.release]
+panic = "abort"
+lto = true
+codegen-units = 1

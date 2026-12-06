@@ -1,0 +1,4 @@
+Built by core/build-wasm.sh from core/crate with rustc 1.100.0 (0ef1bc386 2026-11-09).
+Crate revision: 174069217ea878807b5bf5e45635707837e74eee
+Files: zeist_chess.wasm rules.js zeist.js
+Author: Amrith. License: AGPL-3.0-or-later.

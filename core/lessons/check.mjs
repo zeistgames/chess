@@ -115,12 +115,26 @@ export function balance(g, color) {
  * Why a FEN is not a legal, plausible position, or null when it is. Uses core/rules.js for the parse and
  * for whether the side not to move stands in check.
  */
+// The rules refuse a position with a name ("Invalid FEN: check"); the checker says it in its own words.
+const REFUSED = {
+  shape: 'is not a legal FEN',
+  board: 'has a board the rules cannot read',
+  kings: 'needs exactly one king a side, not next to each other',
+  pawns: 'has a pawn on the first or last rank, or too many pawns',
+  'en-passant': 'has an en passant square no pawn could have passed',
+  check: 'has the side not to move in check',
+};
+function refused(message) {
+  const name = message.replace(/^Invalid FEN: /, '');
+  return REFUSED[name] || 'is not a legal FEN (' + message + ')';
+}
+
 export function fenProblem(fen) {
   if (!isStr(fen)) return 'is missing';
   const parts = fen.trim().split(/\s+/);
   if (parts.length !== 6) return 'needs all six FEN fields';
   let g;
-  try { g = new Game(fen); } catch (e) { return 'is not a legal FEN (' + String(e.message || e).split('\n')[0] + ')'; }
+  try { g = new Game(fen); } catch (e) { return refused(String(e.message || e).split('\n')[0]); }
   const ps = pieces(g);
   for (const c of ['w', 'b']) {
     const mine = ps.filter(p => p.color === c);
