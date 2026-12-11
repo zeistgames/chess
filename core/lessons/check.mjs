@@ -112,15 +112,18 @@ export function balance(g, color) {
 }
 
 /**
- * Why a FEN is not a legal, plausible position, or null when it is. Uses core/rules.js for the parse and
- * for whether the side not to move stands in check.
+ * Why a FEN is not a legal, plausible position, or null when it is. The rules (core/rules.js, the Rust crate) decide
+ * legality: they refuse a FEN with the wrong shape, an unreadable board, kings missing or next to each other, a pawn
+ * on the first or last rank, or the side not to move in check, and they drop castling rights the board cannot have.
+ * This adds only what a lesson must not contain: rights the rules dropped, piece counts no game can reach, and an en
+ * passant square no pawn just passed.
  */
 // The rules refuse a position with a name ("Invalid FEN: check"); the checker says it in its own words.
 const REFUSED = {
   shape: 'is not a legal FEN',
   board: 'has a board the rules cannot read',
-  kings: 'needs exactly one king a side, not next to each other',
-  pawns: 'has a pawn on the first or last rank, or too many pawns',
+  kings: 'needs exactly one king a side',
+  pawns: 'has a pawn on the first or last rank',
   'en-passant': 'has an en passant square no pawn could have passed',
   check: 'has the side not to move in check',
 };
@@ -139,39 +142,22 @@ export function fenProblem(fen) {
   for (const c of ['w', 'b']) {
     const mine = ps.filter(p => p.color === c);
     const name = c === 'w' ? 'White' : 'Black';
-    if (mine.filter(p => p.type === 'k').length !== 1) return `${name} needs exactly one king`;
     if (mine.length > 16) return `${name} has more than 16 pieces`;
     const pawns = mine.filter(p => p.type === 'p').length;
     if (pawns > 8) return `${name} has more than 8 pawns`;
     const extra = ['q', 'r', 'b', 'n'].reduce((n, t) => n + Math.max(0, mine.filter(p => p.type === t).length - (t === 'q' ? 1 : 2)), 0);
     if (extra > 8 - pawns) return `${name} has more promoted pieces than missing pawns`;
   }
-  if (ps.some(p => p.type === 'p' && (p.sq[1] === '1' || p.sq[1] === '8'))) return 'has a pawn on the first or last rank';
-  const kings = ps.filter(p => p.type === 'k');
-  const [a, b] = kings.map(k => k.sq);
-  if (Math.abs(a.charCodeAt(0) - b.charCodeAt(0)) <= 1 && Math.abs(+a[1] - +b[1]) <= 1) return 'has the kings next to each other';
-  // The side not to move must not be in check: flip the turn and ask the rules.
-  const flipped = [parts[0], parts[1] === 'w' ? 'b' : 'w', '-', '-', '0', '1'].join(' ');
-  let f;
-  try { f = new Game(flipped); } catch { f = null; }
-  if (f && f.inCheck()) return 'has the side not to move in check';
-  // Castling rights need the king and rook at home.
-  const at = sq => ps.find(p => p.sq === sq);
-  const home = { K: ['e1', 'h1', 'w'], Q: ['e1', 'a1', 'w'], k: ['e8', 'h8', 'b'], q: ['e8', 'a8', 'b'] };
-  if (parts[2] !== '-') {
-    for (const ch of parts[2]) {
-      const h = home[ch];
-      if (!h) return 'has a castling field it cannot have';
-      const k = at(h[0]), r = at(h[1]);
-      if (!k || k.type !== 'k' || k.color !== h[2] || !r || r.type !== 'r' || r.color !== h[2]) return `has castling right ${ch} without the king and rook at home`;
-    }
-  }
-  // An en passant square needs the pawn that just moved two squares.
+  // Castling rights the rules dropped: the king or rook is not at home.
+  const kept = g.fen().split(' ')[2];
+  for (const ch of parts[2].replace('-', '')) if (!kept.includes(ch)) return `has castling right ${ch} without the king and rook at home`;
+  // An en passant square needs the pawn that just moved two squares. The rules also drop a square no pawn can take
+  // on, which a lesson may still write after a double step, so this one stays a check of the lesson.
   if (parts[3] !== '-') {
+    const at = sq => ps.find(p => p.sq === sq);
     const ep = parts[3];
     const mover = parts[1] === 'w' ? 'b' : 'w';
-    const pawnSq = ep[0] + (mover === 'b' ? '5' : '4');
-    const p = at(pawnSq);
+    const p = at(ep[0] + (mover === 'b' ? '5' : '4'));
     if ((mover === 'b' && ep[1] !== '6') || (mover === 'w' && ep[1] !== '3') || !p || p.type !== 'p' || p.color !== mover || at(ep)) return 'has an en passant square with no pawn that just moved two squares';
   }
   return null;
