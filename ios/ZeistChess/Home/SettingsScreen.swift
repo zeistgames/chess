@@ -143,7 +143,6 @@ struct SettingsScreen: View {
                     .buttonStyle(Pill(small: true)).id(reviewForced)
                     #endif
                     VStack(alignment: .leading, spacing: 6) {
-                        line("Rules", "chess.js by Jeff Hlywa. BSD-2-Clause.")
                         pieceCredits
                         line("Type", "Prata and Jost. SIL Open Font License 1.1.")
                     }
