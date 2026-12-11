@@ -2,9 +2,10 @@ import XCTest
 
 /// Draw offers, the engine resigning, hints, a game from a position: through the real screens, against Stockfish Lite.
 final class EndingsUITests: XCTestCase {
-    private func launch(_ args: [String]) -> XCUIApplication {
+    /// `side` is fixed through the launch arguments, which outrank anything the app writes: nil leaves it to the app.
+    private func launch(_ args: [String], side: String? = "white") -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = args + ["-play.pace", "NO", "-pick.side", "white"]
+        app.launchArguments = args + ["-play.pace", "NO"] + (side.map { ["-pick.side", $0] } ?? [])
         app.launch()
         return app
     }
@@ -137,7 +138,8 @@ final class EndingsUITests: XCTestCase {
     }
 
     func testAGameFromAPastedPGN() {
-        let app = launch(["-reset"])
+        // The side is left to the app: Start from here sets it to the side to move.
+        let app = launch(["-reset"], side: nil)
         XCTAssertTrue(app.buttons["picker"].waitForExistence(timeout: 10))
         app.buttons["picker"].tap()
         app.swipeUp(); app.swipeUp()
@@ -161,10 +163,12 @@ final class EndingsUITests: XCTestCase {
         sleep(1)
         XCTAssertTrue(app.buttons["from-position"].label.contains("Your position") || app.staticTexts["Your position"].exists)
         app.buttons["Done"].tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Black.'")).firstMatch.waitForExistence(timeout: 3),
+                      "Start from here makes the player the side to move")
         app.buttons["play"].tap()
         let status = app.staticTexts["status"]
         XCTAssertTrue(status.waitForExistence(timeout: 10))
-        // Black to move after 3. d4: the player is Black and the engine (White) waits; Black moves first here.
+        // Black to move after 3. d4: the player is Black and moves first; the engine (White) waits.
         XCTAssertTrue(wait(status, "Your move"))
         let d4 = app.descendants(matching: .any)["sq-d4"]
         XCTAssertTrue(d4.label.contains("white pawn"), "d4 reads \(d4.label); status \(status.label)")
