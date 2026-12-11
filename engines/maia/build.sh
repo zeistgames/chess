@@ -24,6 +24,7 @@ cp "$SRC_DIR/worker.js" "$OUT/worker.js"
 cp "$WORK/maia3_simplified.onnx" "$OUT/"
 cp "$WASM/zeist_chess.wasm" "$OUT/"
 cp "$WASM/SOURCE" "$OUT/SOURCE-zeist-chess.txt"
+cp "$ENGINES_DIR/../LICENSE" "$OUT/LICENSE.txt"
 for f in ort.wasm.min.js ort-wasm-simd-threaded.mjs ort-wasm-simd-threaded.wasm; do
   cp "$WORK/ort/package/dist/$f" "$OUT/ort/$f"
 done

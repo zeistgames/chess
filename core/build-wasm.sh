@@ -16,6 +16,7 @@ cargo build --offline --release --lib --target wasm32-unknown-unknown --manifest
 mkdir -p "$OUT"
 cp "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/zeist_chess.wasm" "$CRATE/web/rules.js" "$CRATE/web/zeist.js" "$OUT/"
 {
+  echo "Source: core/crate in the public repository https://github.com/zeistgames/chess, whose LICENSE holds the full AGPL-3.0 text."
   echo "Built by core/build-wasm.sh from core/crate with $(rustc --version)."
   sed -n 's/^Revision: /Crate revision: /p' "$CRATE/SOURCE"
   echo "Files: zeist_chess.wasm rules.js zeist.js"
