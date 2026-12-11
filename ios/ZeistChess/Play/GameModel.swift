@@ -380,14 +380,14 @@ final class GameModel {
             if byEngine { engineMoves += 1; Feel.shared.reply(capture: capture) } else { Feel.shared.move(capture: capture) }
             if s.check != nil, s.outcome == nil { Feel.shared.check() }
             if let o = s.outcome { fallen = nil; finish(o) }
-            else if let side = fallen { finishFlag(side, s.canMate?[side == "w" ? "b" : "w"] ?? true) }
+            else if let side = fallen { finishFlag(side, s.canMate?[side == "w" ? "b" : "w"] ?? false) }
             else if rated, s.moves.count >= Self.moveLimit { finish(Snapshot.Outcome(result: "1/2-1/2", reason: "move-limit", winner: nil)) }
             else if !byEngine { engineIfDue() }
         } catch {
             guard !over else { return }
             snap = before
             clock = clockBefore
-            if let side = fallen { finishFlag(side, before.canMate?[side == "w" ? "b" : "w"] ?? true); return }
+            if let side = fallen { finishFlag(side, before.canMate?[side == "w" ? "b" : "w"] ?? false); return }
             watchClock()
             resetIDs()
             trouble = "That move couldn't be played. Try again."
@@ -449,10 +449,12 @@ final class GameModel {
         Task {
             let s = try? await Core.shared.decode(Snapshot.self, "state", ["fen": start, "moves": moves])
             guard !over, fallen == side, record.moves == moves else { return }
-            finishFlag(side, s?.canMate?[other] ?? true)
+            finishFlag(side, s?.canMate?[other] ?? false)
         }
     }
 
+    /// Without an answer from the rules on whether the other side could mate, the game is a draw: a flag never
+    /// scores a loss the rules did not confirm.
     private func finishFlag(_ side: String, _ canMate: Bool) {
         fallen = nil
         let other = side == "w" ? "b" : "w"
@@ -529,11 +531,16 @@ final class GameModel {
         var b = snap.board
         var ids = self.ids
         Drawn.move(uci, board: &b, ids: &ids, legal: snap.legal)
+        // Where a piece may be premoved depends only on the piece and its square, so the rules' last answer still holds
+        // for every square the move left alone; the squares it changed wait for the rules.
+        if var reach = snap.reach, reach.count == 64 {
+            for i in 0..<64 where b[i] != snap.board[i] { reach[i] = [] }
+            snap.reach = reach
+        }
         snap.board = b
         snap.last = uci
         snap.legal = []
         snap.check = nil
-        snap.reach = nil
         snap.canMate = nil
         self.ids = ids
     }

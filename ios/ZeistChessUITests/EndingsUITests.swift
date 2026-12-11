@@ -155,7 +155,8 @@ final class EndingsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["position-ply"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["position-ply"].label.contains("cxd4"))
         app.buttons["Back a move"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["position-ply"].label.contains("d4"))
+        let back = app.staticTexts.matching(NSPredicate(format: "identifier == 'position-ply' AND label CONTAINS '3. d4'")).firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 3), "one move back is the position after 3. d4")
         app.buttons["use-position"].tap()
         sleep(1)
         XCTAssertTrue(app.buttons["from-position"].label.contains("Your position") || app.staticTexts["Your position"].exists)
@@ -165,6 +166,7 @@ final class EndingsUITests: XCTestCase {
         XCTAssertTrue(status.waitForExistence(timeout: 10))
         // Black to move after 3. d4: the player is Black and the engine (White) waits; Black moves first here.
         XCTAssertTrue(wait(status, "Your move"))
-        XCTAssertTrue(app.descendants(matching: .any)["sq-d4"].label.contains("white pawn"))
+        let d4 = app.descendants(matching: .any)["sq-d4"]
+        XCTAssertTrue(d4.label.contains("white pawn"), "d4 reads \(d4.label); status \(status.label)")
     }
 }
