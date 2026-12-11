@@ -15,7 +15,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Game, START as START_FEN } from '../rules.js';
+import { Game, START as START_FEN, audit } from '../rules.js';
 import OPENINGS from '../vendor/chess-openings/openings.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -112,13 +112,12 @@ export function balance(g, color) {
 }
 
 /**
- * Why a FEN is not a legal, plausible position, or null when it is. The rules (core/rules.js, the Rust crate) decide
- * legality: they refuse a FEN with the wrong shape, an unreadable board, kings missing or next to each other, a pawn
- * on the first or last rank, or the side not to move in check, and they drop castling rights the board cannot have.
- * This adds only what a lesson must not contain: rights the rules dropped, piece counts no game can reach, and an en
- * passant square no pawn just passed.
+ * Why a FEN is not a legal, plausible position, or null when it is. The rules (core/rules.js, the Rust crate) answer
+ * all of it: they refuse a FEN with the wrong shape, an unreadable board, kings missing or next to each other, a pawn
+ * on the first or last rank, or the side not to move in check; and their audit names what a lesson must not contain
+ * even though the rules would play on: piece counts no game can reach, castling rights the board cannot back, and an
+ * en passant square no pawn just passed. The checker only says it in its own words.
  */
-// The rules refuse a position with a name ("Invalid FEN: check"); the checker says it in its own words.
 const REFUSED = {
   shape: 'is not a legal FEN',
   board: 'has a board the rules cannot read',
@@ -127,39 +126,20 @@ const REFUSED = {
   'en-passant': 'has an en passant square no pawn could have passed',
   check: 'has the side not to move in check',
 };
-function refused(message) {
-  const name = message.replace(/^Invalid FEN: /, '');
-  return REFUSED[name] || 'is not a legal FEN (' + message + ')';
-}
+const COUNTS = {
+  pieces: 'has more than 16 pieces',
+  pawns: 'has more than 8 pawns',
+  promoted: 'has more promoted pieces than missing pawns',
+};
 
 export function fenProblem(fen) {
   if (!isStr(fen)) return 'is missing';
-  const parts = fen.trim().split(/\s+/);
-  if (parts.length !== 6) return 'needs all six FEN fields';
-  let g;
-  try { g = new Game(fen); } catch (e) { return refused(String(e.message || e).split('\n')[0]); }
-  const ps = pieces(g);
-  for (const c of ['w', 'b']) {
-    const mine = ps.filter(p => p.color === c);
-    const name = c === 'w' ? 'White' : 'Black';
-    if (mine.length > 16) return `${name} has more than 16 pieces`;
-    const pawns = mine.filter(p => p.type === 'p').length;
-    if (pawns > 8) return `${name} has more than 8 pawns`;
-    const extra = ['q', 'r', 'b', 'n'].reduce((n, t) => n + Math.max(0, mine.filter(p => p.type === t).length - (t === 'q' ? 1 : 2)), 0);
-    if (extra > 8 - pawns) return `${name} has more promoted pieces than missing pawns`;
-  }
-  // Castling rights the rules dropped: the king or rook is not at home.
-  const kept = g.fen().split(' ')[2];
-  for (const ch of parts[2].replace('-', '')) if (!kept.includes(ch)) return `has castling right ${ch} without the king and rook at home`;
-  // An en passant square needs the pawn that just moved two squares. The rules also drop a square no pawn can take
-  // on, which a lesson may still write after a double step, so this one stays a check of the lesson.
-  if (parts[3] !== '-') {
-    const at = sq => ps.find(p => p.sq === sq);
-    const ep = parts[3];
-    const mover = parts[1] === 'w' ? 'b' : 'w';
-    const p = at(ep[0] + (mover === 'b' ? '5' : '4'));
-    if ((mover === 'b' && ep[1] !== '6') || (mover === 'w' && ep[1] !== '3') || !p || p.type !== 'p' || p.color !== mover || at(ep)) return 'has an en passant square with no pawn that just moved two squares';
-  }
+  if (fen.trim().split(/\s+/).length !== 6) return 'needs all six FEN fields';
+  const a = audit(fen);
+  if (a.error) return REFUSED[a.error] || `is not a legal FEN (${a.error})`;
+  if (a.counts) return `${a.counts.side === 'w' ? 'White' : 'Black'} ${COUNTS[a.counts.problem]}`;
+  if (a.castling) return `has castling right ${a.castling[0]} without the king and rook at home`;
+  if (a.enPassant === 'no-pawn') return 'has an en passant square with no pawn that just moved two squares';
   return null;
 }
 

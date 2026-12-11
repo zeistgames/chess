@@ -11,11 +11,19 @@
 //!   undo ID             takes the last move back          the same
 //!   close ID            forgets a game                    {}
 //!   read TEXT           a pasted FEN or PGN               see `read`
+//!   attacks FEN         what each piece attacks           {"squares":[null or {"attacks":[..],"rays":[[..]]}, x64]}
+//!   reach FEN           where each piece could go          {"squares":[[..], x64]} on an open board (moves entered early)
+//!   canmate FEN         who could still give mate          {"w":bool,"b":bool}
+//!   audit FEN           what the FEN said that was dropped {"castling":"Kq","enPassant":null|"no-pawn"|"no-taker",
+//!                                                           "counts":null|{"side":"w","problem":"pieces"}} or {"error":..}
+//! Squares in attacks and reach are numbered 0 (a8) to 63 (h1), as in the board.
 //! S is everything a board needs: fen, turn, key, board (64 entries from a8, "" or "wK"), legal (every move with
-//! uci, from, to, san, capture, promotion, castle), check (the checked king's square or null) and outcome.
+//! uci, from, to, san, capture, promotion, castle, rook (the castling rook's [from, to], else null), taken (the square
+//! of a pawn taken en passant, else null)), check (the checked king's square or null) and outcome.
 use crate::notation::square_name;
 use crate::position::{Color, KING, piece};
 use crate::uci::Uci;
+use crate::queries::index;
 use crate::{FenError, Game, Played, Position, pgn};
 use std::cell::RefCell;
 
@@ -58,7 +66,7 @@ fn snap(game: &Game) -> String {
     let legal = pos.legal();
     let moves = list(legal.iter().map(|m| {
         format!(
-            "{{\"uci\":\"{}\",\"from\":\"{}\",\"to\":\"{}\",\"san\":\"{}\",\"capture\":{},\"promotion\":{},\"castle\":{}}}",
+            "{{\"uci\":\"{}\",\"from\":\"{}\",\"to\":\"{}\",\"san\":\"{}\",\"capture\":{},\"promotion\":{},\"castle\":{},\"rook\":{},\"taken\":{}}}",
             m.uci(),
             m.from_name(),
             m.to_name(),
@@ -66,6 +74,8 @@ fn snap(game: &Game) -> String {
             m.is_capture(),
             m.promotion_letter().map_or("null".into(), |c| format!("\"{c}\"")),
             m.castle().map_or("null".into(), |c| format!("\"{c}\"")),
+            m.rook_move().map_or("null".into(), |(a, b)| format!("[\"{}\",\"{}\"]", square_name(a), square_name(b))),
+            m.taken_en_passant().map_or("null".into(), |s| format!("\"{}\"", square_name(s))),
         )
     }));
     let check = if pos.in_check() {
@@ -138,6 +148,49 @@ fn read(text: &str) -> String {
     )
 }
 
+fn squares_of(squares: &[u8]) -> String {
+    list(squares.iter().map(|&s| index(s).to_string()))
+}
+/// One answer per square from a8 to h1, each given its 0x88 number.
+fn every_square(f: impl Fn(u8) -> String) -> String {
+    list((0u8..64).map(|i| f((i / 8) * 16 + i % 8)))
+}
+/// The questions asked of a position given as a FEN: attacks, reach, canmate, audit.
+fn about(verb: &str, fen: &str) -> Option<String> {
+    if verb == "audit" {
+        return Some(match Position::audit(fen) {
+            Ok(a) => format!(
+                "{{\"castling\":\"{}\",\"enPassant\":{},\"counts\":{}}}",
+                a.castling_dropped,
+                a.en_passant.map_or("null".into(), |r| format!("\"{r}\"")),
+                a.counts.map_or("null".into(), |(c, p)| format!("{{\"side\":\"{}\",\"problem\":\"{p}\"}}", if c == Color::White { 'w' } else { 'b' })),
+            ),
+            Err(e) => format!("{{\"error\":\"{}\"}}", fen_error(e)),
+        });
+    }
+    if !matches!(verb, "attacks" | "reach" | "canmate") {
+        return None;
+    }
+    let pos = match Position::from_fen(fen) {
+        Ok(pos) => pos,
+        Err(e) => return Some(format!("{{\"error\":\"{}\"}}", fen_error(e))),
+    };
+    Some(match verb {
+        "attacks" => format!(
+            "{{\"squares\":{}}}",
+            every_square(|sq| {
+                if pos.at(usize::from(index(sq))).is_none() {
+                    return "null".into();
+                }
+                let rays = list(pos.rays_from(sq).iter().map(|r| squares_of(r)));
+                format!("{{\"attacks\":{},\"rays\":{rays}}}", squares_of(&pos.attacks_from(sq)))
+            })
+        ),
+        "reach" => format!("{{\"squares\":{}}}", every_square(|sq| squares_of(&pos.reach_from(sq)))),
+        _ => format!("{{\"w\":{},\"b\":{}}}", pos.can_mate(Color::White), pos.can_mate(Color::Black)),
+    })
+}
+
 /// One request to the rules. Public so the same text interface can be checked without WebAssembly.
 pub fn rules(request: &str) -> String {
     let (verb, rest) = request.split_once(' ').unwrap_or((request, ""));
@@ -159,6 +212,9 @@ pub fn rules(request: &str) -> String {
         }
         if verb == "read" {
             return read(rest);
+        }
+        if let Some(answer) = about(verb, rest) {
+            return answer;
         }
         let (id, rest) = rest.split_once(' ').unwrap_or((rest, ""));
         let Some(slot) = id.parse::<usize>().ok().and_then(|id| host.games.get_mut(id)) else { return "{\"error\":\"game\"}".into() };

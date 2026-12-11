@@ -230,29 +230,42 @@ final class ClockFlagTests: XCTestCase {
 
 // MARK: F19: a lone minor piece can win on time when the other side has something to be mated with
 
+@MainActor
 final class FlagMaterialTests: XCTestCase {
-    func testALoneBishopCanMateAgainstPawns() {
-        let b = Square.board(fromFEN: "k7/p1KB3p/8/8/8/8/8/8 b - - 0 1")
-        XCTAssertTrue(Material.canMate("w", b), "h7h6 d7c6 is mate: a Black flag here is a White win")
+    /// Whether a side could still mate, as the rules send it with a position (core/bridge.js, from the Rust crate).
+    private func canMate(_ side: String, _ fen: String) async throws -> Bool {
+        Core.shared.boot()
+        let s = try await Core.shared.decode(Snapshot.self, "state", ["fen": fen, "moves": [String]()])
+        return try XCTUnwrap(s.canMate?[side])
     }
 
-    func testTheDrawnCases() {
-        XCTAssertFalse(Material.canMate("w", Square.board(fromFEN: "k7/8/2K5/8/8/8/8/8 b - - 0 1")), "a bare king")
-        XCTAssertFalse(Material.canMate("w", Square.board(fromFEN: "k7/8/2KB4/8/8/8/8/8 b - - 0 1")), "king and bishop against a bare king")
-        XCTAssertFalse(Material.canMate("w", Square.board(fromFEN: "k7/8/2KN4/8/8/8/8/8 b - - 0 1")), "king and knight against a bare king")
-        XCTAssertTrue(Material.canMate("w", Square.board(fromFEN: "kn6/8/2KN4/8/8/8/8/8 b - - 0 1")), "a knight against a knight can mate")
-        XCTAssertTrue(Material.canMate("w", Square.board(fromFEN: "k7/8/2KR4/8/8/8/8/8 b - - 0 1")))
+    func testALoneBishopCanMateAgainstPawns() async throws {
+        let can = try await canMate("w", "k7/p1KB3p/8/8/8/8/8/8 b - - 0 1")
+        XCTAssertTrue(can, "h7h6 d7c6 is mate: a Black flag here is a White win")
     }
-}
 
-extension FlagMaterialTests {
-    /// Review of the F19 fix: bishops that all stand on one color can never mate, whatever their number.
-    func testBishopsAllOnOneColorCannotMate() {
-        XCTAssertFalse(Material.canMate("w", Square.board(fromFEN: "k7/8/2K5/8/8/8/1B6/B7 b - - 0 1")), "two bishops on dark squares against a bare king")
-        XCTAssertFalse(Material.canMate("w", Square.board(fromFEN: "kb6/8/2K5/8/8/8/8/B7 b - - 0 1")), "king and bishop against king and bishop, same color")
-        XCTAssertTrue(Material.canMate("w", Square.board(fromFEN: "k7/8/2K5/8/8/8/B7/B7 b - - 0 1")), "two bishops on opposite colors")
-        XCTAssertTrue(Material.canMate("w", Square.board(fromFEN: "k1b5/8/2K5/8/8/8/8/B7 b - - 0 1")), "bishops of opposite colors, one each")
-        XCTAssertTrue(Material.canMate("w", Square.board(fromFEN: "kn6/8/2K5/8/8/8/1B6/B7 b - - 0 1")), "a knight to block with")
+    func testTheDrawnCases() async throws {
+        let cases: [(String, Bool, String)] = [
+            ("k7/8/2K5/8/8/8/8/8 b - - 0 1", false, "a bare king"),
+            ("k7/8/2KB4/8/8/8/8/8 b - - 0 1", false, "king and bishop against a bare king"),
+            ("k7/8/2KN4/8/8/8/8/8 b - - 0 1", false, "king and knight against a bare king"),
+            ("kn6/2K5/3N4/8/8/8/8/8 b - - 0 1", true, "a knight against a knight can mate"),
+            ("k7/8/2KR4/8/8/8/8/8 b - - 0 1", true, "a rook"),
+            ("4k3/8/8/8/8/8/8/2NNK3 w - - 0 1", true, "two knights"),
+            ("4k3/8/8/8/8/8/7P/4K3 w - - 0 1", true, "a pawn"),
+            // Bishops that all stand on one color can never mate, whatever their number.
+            ("k7/8/2K5/8/8/8/1B6/B7 b - - 0 1", false, "two bishops on dark squares against a bare king"),
+            ("kb6/8/2K5/8/8/8/8/B7 b - - 0 1", false, "king and bishop against king and bishop, same color"),
+            ("k7/8/2K5/8/8/8/B7/B7 b - - 0 1", true, "two bishops on opposite colors"),
+            ("k1b5/8/2K5/8/8/8/8/B7 b - - 0 1", true, "bishops of opposite colors, one each"),
+            ("kn6/2K5/8/8/8/8/1B6/B7 b - - 0 1", true, "a knight to block with"),
+        ]
+        for (fen, want, why) in cases {
+            let got = try await canMate("w", fen)
+            XCTAssertEqual(got, want, why)
+        }
+        let black = try await canMate("b", "4k2r/8/8/8/8/8/8/4K3 w - - 0 1")
+        XCTAssertTrue(black)
     }
 }
 

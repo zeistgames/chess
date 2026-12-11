@@ -72,7 +72,10 @@ export class Game {
   /** 64 entries from a8 to h1, row by row: "" for empty, else color and piece, such as "wK" or "bN". */
   board() { return this._s.board.slice(); }
 
-  /** Every legal move: { uci, from, to, san, capture, promotion, castle }. */
+  /**
+   * Every legal move: { uci, from, to, san, capture, promotion, castle, rook, taken }. rook is the castling rook's
+   * [from, to] and taken the square of a pawn taken en passant; both null otherwise.
+   */
   legal() { return this._s.legal.map(m => ({ ...m })); }
 
   /** Legal moves of the piece on one square. */
@@ -142,6 +145,9 @@ export class Game {
     };
   }
 
+  /** Whether `color` ("w" or "b") could still give mate by some series of legal moves (for a flag that falls). */
+  canMate(color) { return ask(`canmate ${this.fen()}`)[color] === true; }
+
   /** Counts leaf positions to a depth, through this interface only (for tests). */
   perft(depth) {
     if (depth === 0) return 1;
@@ -156,6 +162,34 @@ export class Game {
     return n;
   }
 }
+
+/**
+ * What each piece attacks in a position (FEN): 64 entries from a8, null for an empty square, else
+ * { attacks: [squares], rays: [[squares]] }. A slider's rays are its lines to the edge of the board in order, pieces
+ * or not; other pieces have none. Squares are numbered 0 (a8) to 63 (h1), as in board(). Throws on an illegal FEN.
+ */
+export function attacks(fen) {
+  const r = ask(`attacks ${fen}`);
+  if (r.error) throw new Error(`Invalid FEN: ${r.error}`);
+  return r.squares;
+}
+
+/**
+ * Where each piece could go on an open board, whatever stands in the way (for a move entered before its turn): 64
+ * lists of squares from a8, numbered as in board(). Throws on an illegal FEN.
+ */
+export function reach(fen) {
+  const r = ask(`reach ${fen}`);
+  if (r.error) throw new Error(`Invalid FEN: ${r.error}`);
+  return r.squares;
+}
+
+/**
+ * What a FEN asked for that its board could not back: { castling: dropped letters, enPassant: null, "no-pawn" or
+ * "no-taker", counts: null or { side, problem: "pieces" | "pawns" | "promoted" } }, or { error } as the Game
+ * constructor names it.
+ */
+export function audit(fen) { return ask(`audit ${fen}`); }
 
 const SENTENCE = {
   empty: 'Paste a FEN or a PGN.',

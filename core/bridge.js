@@ -4,7 +4,7 @@
 // The page keeps no game of its own: every call carries the moves, so a web view that restarts after
 // memory pressure picks up where it was from the app's saved game.
 
-import { Game, START } from './rules.js';
+import { Game, START, reach } from './rules.js';
 import { EngineHost, StaleError, OutOfTimeError } from './host.js';
 import * as levels from './levels.js';
 import { parsePosition } from './rules.js';
@@ -25,17 +25,29 @@ function game(args) {
   return Game.fromMoves(args.moves || [], args.fen || START);
 }
 
+/**
+ * A position for the app: the snapshot, and what the app needs from the rules between their answers: where each
+ * piece could be premoved (reach, 64 lists of squares from a8) and whether each side could still give mate when the
+ * other's flag falls (canMate).
+ */
+function view(g) {
+  const s = g.snapshot();
+  s.reach = reach(g.fen());
+  s.canMate = { w: g.canMate('w'), b: g.canMate('b') };
+  return s;
+}
+
 const methods = {
   ping: () => 'pong',
 
   /** The position after a list of moves. */
-  state: args => game(args).snapshot(),
+  state: args => view(game(args)),
 
   /** Plays one move after a list of moves. */
   play: args => {
     const g = game(args);
     if (!g.play(args.move)) throw new Error('illegal move ' + args.move);
-    return g.snapshot();
+    return view(g);
   },
 
   /** The position after every move, for stepping through a finished game. */

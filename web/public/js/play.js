@@ -6,7 +6,6 @@
 import { Game } from '../core/rules.js';
 import * as engine from './engine.js';
 import * as log from './log.js';
-import * as material from './material.js';
 import { get as pref, set as setPref } from './store.js';
 
 const now = () => performance.now();
@@ -253,7 +252,7 @@ export class Play {
     if (this.over) return;
     const other = side === 'w' ? 'b' : 'w';
     if (this.clock) this.clock.set(side, 0);
-    if (material.canMate(other, this.game.board())) this.finish({ result: other === 'w' ? '1-0' : '0-1', reason: 'timeout', winner: other, flagged: side });
+    if (this.game.canMate(other)) this.finish({ result: other === 'w' ? '1-0' : '0-1', reason: 'timeout', winner: other, flagged: side });
     else this.finish({ result: '1/2-1/2', reason: 'timeout-insufficient', winner: null, flagged: side });
   }
 

@@ -6,6 +6,9 @@ struct Snapshot: Codable, Equatable, Sendable {
     struct Legal: Codable, Equatable, Sendable {
         var uci: String; var from: String; var to: String; var san: String
         var capture: Bool; var promotion: String?; var castle: String?
+        /// What the move does besides moving its piece, from the rules: the castling rook's [from, to], and the
+        /// square of a pawn taken en passant.
+        var rook: [String]? = nil; var taken: String? = nil
     }
     struct Outcome: Codable, Equatable, Sendable { var result: String; var reason: String; var winner: String? }
     var fen: String
@@ -17,6 +20,28 @@ struct Snapshot: Codable, Equatable, Sendable {
     var moves: [String]
     var san: [String]
     var outcome: Outcome?
+    /// From core/bridge.js, for the time between the rules' answers: where each piece could be premoved (64 lists of
+    /// squares, a8 first), and whether each side could still give mate when the other's flag falls.
+    var reach: [[Int]]? = nil
+    var canMate: [String: Bool]? = nil
+}
+
+/// A move drawn on the board before the rules answer: the piece moves, and what the rules said the move does besides
+/// (the castling rook's move, the pawn taken en passant, from `legal`) is drawn with it. Identities go with the pieces.
+enum Drawn {
+    static func move(_ uci: String, board b: inout [String], ids: inout [Int?], legal: [Snapshot.Legal]) {
+        let c = Array(uci)
+        guard c.count >= 4, let f = Square.index(String(c[0...1])), let t = Square.index(String(c[2...3])) else { return }
+        let move = legal.first { $0.uci == uci }
+        if let s = move?.taken, let x = Square.index(s) { b[x] = ""; ids[x] = nil }
+        if let r = move?.rook, r.count == 2, let rf = Square.index(r[0]), let rt = Square.index(r[1]) {
+            b[rt] = b[rf]; b[rf] = ""; ids[rt] = ids[rf]; ids[rf] = nil
+        }
+        let piece = b[f]
+        b[t] = c.count == 5 ? String(piece.prefix(1)) + String(c[4]).uppercased() : piece
+        b[f] = ""
+        ids[t] = ids[f]; ids[f] = nil
+    }
 }
 
 /// Squares: index 0 is a8, 63 is h1, row by row, as core/rules.js gives the board.
@@ -58,6 +83,8 @@ final class GameModel {
     /// Bumped when the engine moves, so the board can tell the engine's moves from yours.
     private(set) var engineMoves = 0
     private var request = 0
+    /// A flag that fell while a move drawn early waited for the rules: settled from their answer to that move.
+    private var fallen: String?
     private var nextID = 0
     private var busy = false
 
@@ -254,7 +281,7 @@ final class GameModel {
 
     /// Where the selected piece may go: its legal moves on your turn, its premove squares while the engine thinks.
     func hints(from i: Int) -> [(to: Int, capture: Bool)] {
-        if canPremove { return Premove.targets(from: i, board: snap.board).sorted().map { ($0, false) } }
+        if canPremove { return Premove.targets(from: i, in: snap).sorted().map { ($0, false) } }
         let list = legal(from: i)
         return Set(list.map(\.to)).sorted().compactMap { name in
             Square.index(name).map { t in (t, !snap.board[t].isEmpty || list.contains { $0.to == name && $0.capture }) }
@@ -272,7 +299,7 @@ final class GameModel {
         guard !over else { return }
         if canPremove {
             if premove != nil { premove = nil; selected = nil; Feel.shared.select(); return }
-            if let s = selected, s != i, Premove.targets(from: s, board: snap.board).contains(i) {
+            if let s = selected, s != i, Premove.targets(from: s, in: snap).contains(i) {
                 premove = (s, i); selected = nil; Feel.shared.select(); return
             }
             if isMine(i), selected != i { selected = i; Feel.shared.select() } else { selected = nil }
@@ -295,7 +322,7 @@ final class GameModel {
     func drop(from: Int, to: Int) {
         guard from != to else { return }
         if canPremove {
-            if Premove.targets(from: from, board: snap.board).contains(to) { premove = (from, to); selected = nil; Feel.shared.select() }
+            if Premove.targets(from: from, in: snap).contains(to) { premove = (from, to); selected = nil; Feel.shared.select() }
             return
         }
         if legal(from: from).contains(where: { $0.to == Square.name(to) }) { try_(from: from, to: to) } else {
@@ -352,13 +379,15 @@ final class GameModel {
             commit(s, from: before)
             if byEngine { engineMoves += 1; Feel.shared.reply(capture: capture) } else { Feel.shared.move(capture: capture) }
             if s.check != nil, s.outcome == nil { Feel.shared.check() }
-            if let o = s.outcome { finish(o) }
+            if let o = s.outcome { fallen = nil; finish(o) }
+            else if let side = fallen { finishFlag(side, s.canMate?[side == "w" ? "b" : "w"] ?? true) }
             else if rated, s.moves.count >= Self.moveLimit { finish(Snapshot.Outcome(result: "1/2-1/2", reason: "move-limit", winner: nil)) }
             else if !byEngine { engineIfDue() }
         } catch {
             guard !over else { return }
             snap = before
             clock = clockBefore
+            if let side = fallen { finishFlag(side, before.canMate?[side == "w" ? "b" : "w"] ?? true); return }
             watchClock()
             resetIDs()
             trouble = "That move couldn't be played. Try again."
@@ -409,7 +438,25 @@ final class GameModel {
         if thinking { thinking = false; Task { _ = try? await Core.shared.call("stop") } }
         premove = nil
         let other = side == "w" ? "b" : "w"
-        if Material.canMate(other, snap.board) {
+        // Whether the other side could still mate is the rules' answer, sent with the position. A move drawn early has
+        // none yet: the flag is settled when the rules answer that move (play). A position read before the rules
+        // answered (a game just opened) asks them.
+        if let can = snap.canMate?[other] { finishFlag(side, can); return }
+        guard fallen == nil else { return }
+        fallen = side
+        if busy { return }
+        let start = record.startFEN, moves = record.moves
+        Task {
+            let s = try? await Core.shared.decode(Snapshot.self, "state", ["fen": start, "moves": moves])
+            guard !over, fallen == side, record.moves == moves else { return }
+            finishFlag(side, s?.canMate?[other] ?? true)
+        }
+    }
+
+    private func finishFlag(_ side: String, _ canMate: Bool) {
+        fallen = nil
+        let other = side == "w" ? "b" : "w"
+        if canMate {
             finish(Snapshot.Outcome(result: other == "w" ? "1-0" : "0-1", reason: "timeout", winner: other))
         } else {
             finish(Snapshot.Outcome(result: "1/2-1/2", reason: "timeout-insufficient", winner: nil))
@@ -479,28 +526,15 @@ final class GameModel {
 
     /// Moves the piece on the board before the rules answer, carrying its identity so it glides.
     private func optimistic(_ uci: String) {
-        let c = Array(uci)
-        guard c.count >= 4, let f = Square.index(String(c[0...1])), let t = Square.index(String(c[2...3])) else { return }
         var b = snap.board
         var ids = self.ids
-        let piece = b[f]
-        // En passant: a pawn moving diagonally to an empty square takes the pawn beside it.
-        if piece.hasSuffix("P"), f % 8 != t % 8, b[t].isEmpty {
-            let taken = t + (piece.hasPrefix("w") ? 8 : -8)
-            if (0..<64).contains(taken) { b[taken] = ""; ids[taken] = nil }
-        }
-        // Castling: the rook comes across.
-        if piece.hasSuffix("K"), abs(f % 8 - t % 8) == 2 {
-            let (rf, rt) = t % 8 == 6 ? (t + 1, t - 1) : (t - 2, t + 1)
-            b[rt] = b[rf]; b[rf] = ""; ids[rt] = ids[rf]; ids[rf] = nil
-        }
-        b[t] = c.count == 5 ? String(piece.prefix(1)) + String(c[4]).uppercased() : piece
-        b[f] = ""
-        ids[t] = ids[f]; ids[f] = nil
+        Drawn.move(uci, board: &b, ids: &ids, legal: snap.legal)
         snap.board = b
         snap.last = uci
         snap.legal = []
         snap.check = nil
+        snap.reach = nil
+        snap.canMate = nil
         self.ids = ids
     }
 

@@ -17,7 +17,7 @@
 // Material is judged from before the pattern's move, or from before the opponent's move before it when the pattern
 // starts by taking back, so taking back in a trade never counts as winning anything.
 
-import { Game, START } from '../rules.js';
+import { Game, START, attacks as attacksIn } from '../rules.js';
 import table from '../vendor/chess-openings/openings.js';
 
 const VALUE = { P: 1, N: 3, B: 3, R: 5, Q: 9, K: 0 };
@@ -30,56 +30,47 @@ const HANGING = 3;
 /** The furthest a pattern looks ahead (pins: the capture two moves later, and the answer to it). */
 const REACH = 6;
 
-// Squares: 0 is a8, 63 is h1, as Game.board() gives them.
-const file = i => i % 8;
+// Squares: 0 is a8, 63 is h1, as Game.board() gives them. Only their names and ranks are worked out here; what a
+// piece attacks and the lines a slider looks along come from the rules.
 const rank = i => 8 - Math.floor(i / 8);
-const sq = (f, r) => (f < 0 || f > 7 || r < 1 || r > 8 ? -1 : (8 - r) * 8 + f);
-const name = i => 'abcdefgh'[file(i)] + rank(i);
-const index = s => sq('abcdefgh'.indexOf(s[0]), +s[1]);
+const name = i => 'abcdefgh'[i % 8] + rank(i);
+const index = s => (8 - +s[1]) * 8 + 'abcdefgh'.indexOf(s[0]);
 const color = p => p[0];
 const kind = p => p[1];
 const other = c => (c === 'w' ? 'b' : 'w');
 
-const ROOK = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-const BISHOP = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
-const KNIGHT = [[1, 2], [2, 1], [2, -1], [1, -2], [-1, -2], [-2, -1], [-2, 1], [-1, 2]];
-
-function rays(k) {
-  if (k === 'R') return ROOK;
-  if (k === 'B') return BISHOP;
-  if (k === 'Q') return ROOK.concat(BISHOP);
-  return [];
+/** What each piece attacks in the position after ply j, asked of the rules once per position. */
+function geo(G, j) {
+  if (!G.geo[j]) G.geo[j] = attacksIn(G.fens[j]);
+  return G.geo[j];
 }
 
-/** The squares the piece on `from` attacks. */
-export function attacks(board, from) {
-  const p = board[from];
-  if (!p) return [];
-  const f = file(from), r = rank(from), out = [];
-  const k = kind(p);
-  if (k === 'P') {
-    const dr = color(p) === 'w' ? 1 : -1;
-    for (const df of [-1, 1]) { const t = sq(f + df, r + dr); if (t >= 0) out.push(t); }
-  } else if (k === 'N' || k === 'K') {
-    for (const [df, dr] of (k === 'N' ? KNIGHT : ROOK.concat(BISHOP))) { const t = sq(f + df, r + dr); if (t >= 0) out.push(t); }
-  } else {
-    for (const [df, dr] of rays(k)) {
-      for (let n = 1; ; n++) {
-        const t = sq(f + df * n, r + dr * n);
-        if (t < 0) break;
-        out.push(t);
-        if (board[t]) break;
-      }
-    }
+/** The squares the piece on `from` attacks after ply j. */
+function attacks(G, j, from) {
+  const a = geo(G, j)[from];
+  return a ? a.attacks : [];
+}
+
+/** Squares of `side`'s pieces that attack `target` after ply j. */
+function attackers(G, j, target, side) {
+  const b = G.boards[j], out = [];
+  for (let i = 0; i < 64; i++) if (b[i] && color(b[i]) === side && attacks(G, j, i).includes(target)) out.push(i);
+  return out;
+}
+
+/** The lines the slider on `from` looks along after ply j, each in order to the edge of the board. */
+function rays(G, j, from) {
+  const a = geo(G, j)[from];
+  return a ? a.rays : [];
+}
+
+/** Squares strictly between the slider on `a` and a square `z` on one of its lines, or [] when z is on none. */
+function between(G, j, a, z) {
+  for (const ray of rays(G, j, a)) {
+    const n = ray.indexOf(z);
+    if (n >= 0) return ray.slice(0, n);
   }
-  return out;
-}
-
-/** Squares of `side`'s pieces that attack `target`. */
-export function attackers(board, target, side) {
-  const out = [];
-  for (let i = 0; i < 64; i++) if (board[i] && color(board[i]) === side && attacks(board, i).includes(target)) out.push(i);
-  return out;
+  return [];
 }
 
 function material(board, side) {
@@ -90,16 +81,6 @@ function material(board, side) {
 
 function kingOf(board, side) { return board.findIndex(p => p === side + 'K'); }
 
-/** Squares strictly between two squares on one line, or [] when they are not on a line. */
-function between(a, z) {
-  const fa = file(a), ra = rank(a), fz = file(z), rz = rank(z);
-  if (!(fa === fz || ra === rz || Math.abs(fz - fa) === Math.abs(rz - ra))) return [];
-  const df = Math.sign(fz - fa), dr = Math.sign(rz - ra), n = Math.max(Math.abs(fz - fa), Math.abs(rz - ra));
-  const out = [];
-  for (let s = 1; s < n; s++) out.push(sq(fa + df * s, ra + dr * s));
-  return out;
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // The game, replayed: boards[k] is the board after k moves; plays[k - 1] is what move k did.
 
@@ -107,12 +88,15 @@ function extend(G, moves) {
   while (G.plays.length < moves.length) {
     const m = moves[G.plays.length];
     const before = G.g.board(), mover = G.g.turn();
-    if (!G.g.play(m)) break;
+    const legal = G.g.legal().find(x => x.uci === m);
+    if (!legal || !G.g.play(m)) break;
     const after = G.g.board();
     const from = index(m.slice(0, 2)), to = index(m.slice(2, 4));
     G.plays.push({ uci: m, mover, from, to, piece: before[from], took: before[to] || null, before, after,
-                   check: G.g.inCheck(), promotion: m[4] || null, key: G.g.key() });
+                   check: G.g.inCheck(), promotion: m[4] || null, key: G.g.key(),
+                   castle: legal.castle, taken: legal.taken ? index(legal.taken) : -1 });
     G.boards.push(after);
+    G.fens.push(G.g.fen());
     G.outcomes.push(G.g.outcome());
   }
 }
@@ -125,7 +109,7 @@ function track(G, square, k, last) {
     const p = G.plays[j - 1];
     if (p.to === at && p.from !== at) at = -1;          // taken
     else if (p.from === at) at = p.to;                   // moved
-    else if (kind(p.piece) === 'P' && file(p.from) !== file(p.to) && !p.took && p.to === at + (p.mover === 'w' ? -8 : 8)) at = -1;
+    else if (p.taken === at) at = -1;                    // taken en passant
     path.push(at);
   }
   return path;
@@ -173,9 +157,9 @@ function fork(G, k) {
   const piece = b[p.to];
   if (!piece || mateBy(G, k, me)) return null;            // a move that mates is a mate, not a fork
   // Targets are the king and pieces (never pawns), each worth more than the forking piece or left undefended.
-  const targets = attacks(b, p.to).filter(t => b[t] && color(b[t]) === them && kind(b[t]) !== 'P').filter(t => {
+  const targets = attacks(G, k, p.to).filter(t => b[t] && color(b[t]) === them && kind(b[t]) !== 'P').filter(t => {
     const v = kind(b[t]);
-    return v === 'K' || VALUE[v] > VALUE[kind(piece)] || attackers(b, t, them).length === 0;
+    return v === 'K' || VALUE[v] > VALUE[kind(piece)] || attackers(G, k, t, them).length === 0;
   });
   if (targets.length < 2) return null;
   const q = G.plays[k + 1];
@@ -193,24 +177,27 @@ function fork(G, k) {
 }
 
 /**
- * The two enemy pieces a slider on `from` lines up along each of its lines: [first, second] squares.
+ * The two enemy pieces a slider on `from` lines up along each of its lines after ply j: [first, second] squares.
  */
-function lineups(b, from, them) {
-  const out = [];
-  const f = file(from), r = rank(from);
-  for (const [df, dr] of rays(kind(b[from]))) {
-    let first = -1, second = -1;
-    for (let n = 1; ; n++) {
-      const t = sq(f + df * n, r + dr * n);
-      if (t < 0) break;
-      if (!b[t]) continue;
-      if (first < 0) { if (color(b[t]) !== them) break; first = t; continue; }
-      if (color(b[t]) === them) second = t;
-      break;
-    }
+function lineups(G, j, from, them) {
+  const b = G.boards[j], out = [];
+  for (const ray of rays(G, j, from)) {
+    const [first, second] = lineup(b, ray, them);
     if (first >= 0 && second >= 0) out.push([first, second]);
   }
   return out;
+}
+
+/** Along one line: the first piece, when it is the enemy's, and the enemy piece right behind it ([-1, -1] if none). */
+function lineup(b, ray, them) {
+  let first = -1, second = -1;
+  for (const t of ray) {
+    if (!b[t]) continue;
+    if (first < 0) { if (color(b[t]) !== them) break; first = t; continue; }
+    if (color(b[t]) === them) second = t;
+    break;
+  }
+  return [first, second];
 }
 
 const isPin = (b, first, second) => {
@@ -228,9 +215,9 @@ function pin(G, k) {
   if (mateBy(G, k, me)) return null;
   for (let y = 0; y < 64; y++) {
     if (!b[y] || color(b[y]) !== me || !'RBQ'.includes(kind(b[y]))) continue;
-    for (const [first, second] of lineups(b, y, them)) {
+    for (const [first, second] of lineups(G, k, y, them)) {
       if (!isPin(b, first, second)) continue;
-      if (y !== p.to && !attacks(b, p.to).includes(first)) continue;
+      if (y !== p.to && !attacks(G, k, p.to).includes(first)) continue;
       const won = pinWon(G, k, y, first, second);
       if (!won) continue;
       return { kind: 'pin', at: won.at,
@@ -241,7 +228,7 @@ function pin(G, k) {
   const reply = G.plays[k];
   if (p.check && reply && b[p.to] && 'RBQ'.includes(kind(b[p.to])) && G.boards[k + 1]?.[p.to] === b[p.to]) {
     const after = G.boards[k + 1];
-    for (const [first, second] of lineups(after, p.to, them)) {
+    for (const [first, second] of lineups(G, k + 1, p.to, them)) {
       if (first !== reply.to || !isPin(after, first, second)) continue;
       const won = pinWon(G, k, p.to, first, second, k + 1);
       if (!won) continue;
@@ -258,17 +245,8 @@ function line(G, k) {
   const b = p.after, me = p.mover, them = other(me);
   const piece = b[p.to];
   if (!piece || !'RBQ'.includes(kind(piece)) || mateBy(G, k, me)) return null;
-  const f = file(p.to), r = rank(p.to);
-  for (const [df, dr] of rays(kind(piece))) {
-    let first = -1, second = -1;
-    for (let n = 1; ; n++) {
-      const t = sq(f + df * n, r + dr * n);
-      if (t < 0) break;
-      if (!b[t]) continue;
-      if (first < 0) { if (color(b[t]) !== them) break; first = t; continue; }
-      if (color(b[t]) === them) second = t;
-      break;
-    }
+  for (const ray of rays(G, k, p.to)) {
+    const [first, second] = lineup(b, ray, them);
     if (first < 0 || second < 0) continue;
     const a = kind(b[first]), z = kind(b[second]);
     if (z !== 'P' && (a === 'K' || VALUE[a] > VALUE[z])) {
@@ -314,20 +292,20 @@ function pinWon(G, k, y, first, second, from = k) {
 /** A piece moved out of a line and uncovered an attack (or a check) by another. */
 function discovered(G, k) {
   const p = G.plays[k - 1];
-  const before = p.before, b = p.after, me = p.mover, them = other(me);
+  const b = p.after, me = p.mover, them = other(me);
   const uncovered = [];
   for (let y = 0; y < 64; y++) {
     if (y === p.to || !b[y] || color(b[y]) !== me || !'RBQ'.includes(kind(b[y]))) continue;
-    for (const t of attacks(b, y)) {
+    for (const t of attacks(G, k, y)) {
       if (!b[t] || color(b[t]) !== them || kind(b[t]) === 'P') continue;
-      if (attacks(before, y).includes(t) || !between(y, t).includes(p.from)) continue;
+      if (attacks(G, k - 1, y).includes(t) || !between(G, k, y, t).includes(p.from)) continue;
       uncovered.push({ by: y, target: t });
     }
   }
   if (!uncovered.length) return null;
   const king = kingOf(b, them);
   const checks = uncovered.filter(u => u.target === king);
-  const movedChecks = p.check && attacks(b, p.to).includes(king);
+  const movedChecks = p.check && attacks(G, k, p.to).includes(king);
   const mate = mateBy(G, k, me) || mateBy(G, k + 2, me);
   const settled = G.plays.length >= k + 3 || G.over;
   const won = settled && gainAt(G, k, me, k + 3) >= GAIN && !matedIn(G, me, k + 1, k + 3);
@@ -360,7 +338,7 @@ function hanging(G, k) {
   const p = G.plays[k - 1];
   if (!p.took || VALUE[kind(p.took)] < HANGING) return null;
   const me = p.mover, them = other(me);
-  if (attackers(p.before, p.to, them).length || mateBy(G, k, me)) return null;   // a capture that mates is named as the mate
+  if (attackers(G, k - 1, p.to, them).length || mateBy(G, k, me)) return null;   // a capture that mates is named as the mate
   const last = G.plays[k - 2];
   if (last && (last.to === p.to || last.took || last.check)) return null;     // a recapture, a trade, or a forced capture
   const settle = k + 4;
@@ -376,7 +354,7 @@ function mates(G, k) {
   if (!mateBy(G, k, p.mover)) return null;
   const b = p.after, them = other(p.mover);
   const king = kingOf(b, them);
-  const near = attacks(b, king);
+  const near = attacks(G, k, king);
   const you = p.mover === G.player;
   if (kind(p.piece) === 'N' && near.every(t => b[t] && color(b[t]) === them)) {
     return { kind: 'smothered-mate', at: k,
@@ -401,10 +379,10 @@ function events(G, k) {
   const p = G.plays[k - 1];
   const out = [];
   const you = p.mover === G.player;
-  if (kind(p.piece) === 'K' && Math.abs(file(p.to) - file(p.from)) === 2) {
+  if (p.castle) {
     out.push({ kind: 'castling', line: you ? 'You castled: the king and a rook moved in one move.' : `${COLOR[p.mover]} castled: the king and a rook moved in one move.` });
   }
-  if (kind(p.piece) === 'P' && file(p.to) !== file(p.from) && !p.took) {
+  if (p.taken >= 0) {
     out.push({ kind: 'en-passant', line: you ? 'Your pawn took a pawn that had just moved two squares past it.' : `${COLOR[p.mover]}'s pawn took your pawn as it moved two squares past it.` });
   }
   if (p.promotion) {
@@ -457,8 +435,9 @@ function game(moves, fen, player, over) {
   const fresh = !memo || memo.fen !== fen || memo.player !== player || memo.moves.length > moves.length ||
     memo.moves.some((m, i) => m !== moves[i]);
   if (fresh) {
-    memo = { fen, player, moves: [], G: { g: new Game(fen), boards: [], plays: [], outcomes: [null], tactics: new Map() }, settled: new Map() };
+    memo = { fen, player, moves: [], G: { g: new Game(fen), boards: [], fens: [], geo: [], plays: [], outcomes: [null], tactics: new Map() }, settled: new Map() };
     memo.G.boards.push(memo.G.g.board());
+    memo.G.fens.push(memo.G.g.fen());
   }
   extend(memo.G, moves);
   memo.moves = memo.G.plays.map(p => p.uci);

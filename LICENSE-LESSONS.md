@@ -12,8 +12,8 @@ service) under his own terms, so that Zeist can show the same lessons. He decide
 - `core/learn/lessons.json` and `core/learn/cases.json`: which lesson a card points to, and the test games.
 
 It covers the lessons as written for Zeist Chess by or for the copyright holder. It does not cover work by other
-authors: the opening names (lichess-org/chess-openings, CC0), the puzzles (Lichess puzzle database, CC0), chess.js,
-or any engine.
+authors: the opening names (lichess-org/chess-openings, CC0), the puzzles (Lichess puzzle database, CC0), or any
+engine.
 
 ## Contributions
 

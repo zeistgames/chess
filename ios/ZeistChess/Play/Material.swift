@@ -45,67 +45,15 @@ enum Material {
         let b = balance(board)
         return max(0, side == "w" ? b : -b)
     }
-
-    /// Whether `side` could still checkmate by some series of legal moves. Used when the other side's flag falls:
-    /// without it the game is a draw. A bare king cannot; a king with one bishop or one knight cannot against a bare
-    /// king, but can when the other side has anything left to hem its own king in (a pawn, a piece). Anything more
-    /// can. (FIDE article 6.9, read conservatively: only the certain draws are draws.)
-    static func canMate(_ side: String, _ board: [String]) -> Bool {
-        if bishopsOnOneColor(board) { return false }
-        let c = count(side, board)
-        if (c["P"] ?? 0) + (c["R"] ?? 0) + (c["Q"] ?? 0) > 0 { return true }
-        let minors = (c["N"] ?? 0) + (c["B"] ?? 0)
-        if minors >= 2 { return true }
-        if minors == 0 { return false }
-        let them = count(side == "w" ? "b" : "w", board)
-        return them.contains { $0.key != "K" && $0.value > 0 }
-    }
-
-    /// A dead position: nothing on the board but kings and bishops, and every bishop on squares of one color. No
-    /// series of moves can mate then, for either side, however many bishops there are.
-    static func bishopsOnOneColor(_ board: [String]) -> Bool {
-        var colors = Set<Int>()
-        for (i, p) in board.enumerated() where p.count == 2 {
-            switch p.suffix(1) {
-            case "K": continue
-            case "B": colors.insert((i % 8 + i / 8) % 2)
-            default: return false
-            }
-        }
-        return colors.count == 1
-    }
 }
 
 /// A move entered while the engine thinks, played the moment the turn comes if it is legal then.
 enum Premove {
     /// Where the piece on `from` could go in some later position: its moves on an open board, captures included.
-    static func targets(from: Int, board: [String]) -> Set<Int> {
-        guard board.indices.contains(from), board[from].count == 2 else { return [] }
-        let side = board[from].prefix(1), kind = board[from].suffix(1)
-        let f = from % 8, r = 7 - from / 8 // file 0-7, rank 0-7 from White's side
-        var out = Set<Int>()
-        func add(_ df: Int, _ dr: Int) {
-            let nf = f + df, nr = r + dr
-            if (0..<8).contains(nf), (0..<8).contains(nr) { out.insert((7 - nr) * 8 + nf) }
-        }
-        func rays(_ dirs: [(Int, Int)]) { for (df, dr) in dirs { for k in 1..<8 { add(df * k, dr * k) } } }
-        let straight = [(1, 0), (-1, 0), (0, 1), (0, -1)], diagonal = [(1, 1), (1, -1), (-1, 1), (-1, -1)]
-        switch kind {
-        case "N": for (df, dr) in [(1, 2), (2, 1), (2, -1), (1, -2), (-1, -2), (-2, -1), (-2, 1), (-1, 2)] { add(df, dr) }
-        case "B": rays(diagonal)
-        case "R": rays(straight)
-        case "Q": rays(straight + diagonal)
-        case "K":
-            for (df, dr) in straight + diagonal { add(df, dr) }
-            if f == 4, r == (side == "w" ? 0 : 7) { add(2, 0); add(-2, 0) }
-        case "P":
-            let up = side == "w" ? 1 : -1
-            add(0, up)
-            if r == (side == "w" ? 1 : 6) { add(0, 2 * up) }
-            add(1, up); add(-1, up)
-        default: break
-        }
-        return out
+    /// The rules work this out (core/bridge.js sends it with each position as `reach`); empty until they have.
+    static func targets(from: Int, in snap: Snapshot) -> Set<Int> {
+        guard let reach = snap.reach, reach.indices.contains(from) else { return [] }
+        return Set(reach[from])
     }
 
     /// The legal move a premove becomes when its turn comes, or nil if it isn't legal now. A pawn reaching the last

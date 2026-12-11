@@ -121,20 +121,9 @@ final class ReplayBoard: BoardModel {
 
     /// Carries each piece's identity along a move (castling's rook and en passant included), so it glides.
     private func carry(_ uci: String) {
-        let c = Array(uci)
-        guard c.count >= 4, let f = Square.index(String(c[0...1])), let t = Square.index(String(c[2...3])) else { return }
-        let b = snap.board
-        let piece = b[f]
+        var b = snap.board
         var ids = self.ids
-        if piece.hasSuffix("P"), f % 8 != t % 8, b[t].isEmpty {
-            let taken = t + (piece.hasPrefix("w") ? 8 : -8)
-            if (0..<64).contains(taken) { ids[taken] = nil }
-        }
-        if piece.hasSuffix("K"), abs(f % 8 - t % 8) == 2 {
-            let (rf, rt) = t % 8 == 6 ? (t + 1, t - 1) : (t - 2, t + 1)
-            ids[rt] = ids[rf]; ids[rf] = nil
-        }
-        ids[t] = ids[f]; ids[f] = nil
+        Drawn.move(uci, board: &b, ids: &ids, legal: snap.legal)
         self.ids = ids
     }
 

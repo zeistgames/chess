@@ -11,9 +11,11 @@ mod game;
 mod notation;
 pub mod pgn;
 mod position;
+mod queries;
 pub mod uci;
 pub mod wasm;
 
 pub use game::{Game, Outcome, Played, Reason};
 pub use notation::FenError;
+pub use queries::Audit;
 pub use position::{Color, Move, MoveKind, Position, START_FEN, BISHOP, KING, KNIGHT, PAWN, QUEEN, ROOK};

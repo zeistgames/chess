@@ -130,31 +130,51 @@ final class MaterialTests: XCTestCase {
         XCTAssertEqual(Material.captured(by: "w", after, from: start).map { "\($0.count)\($0.kind)" }, ["1P"])
         XCTAssertEqual(Material.captured(by: "b", after, from: start).map { "\($0.count)\($0.kind)" }, ["1R"])
     }
-
-    func testMatingMaterial() {
-        XCTAssertFalse(Material.canMate("w", board("4k3/8/8/8/8/8/8/4K3 w - - 0 1")))
-        XCTAssertFalse(Material.canMate("w", board("4k3/8/8/8/8/8/8/3NK3 w - - 0 1")))
-        XCTAssertFalse(Material.canMate("w", board("4k3/8/8/8/8/8/8/3BK3 w - - 0 1")))
-        XCTAssertTrue(Material.canMate("w", board("4k3/8/8/8/8/8/8/2NNK3 w - - 0 1")))
-        XCTAssertTrue(Material.canMate("w", board("4k3/8/8/8/8/8/7P/4K3 w - - 0 1")))
-        XCTAssertTrue(Material.canMate("b", board("4k2r/8/8/8/8/8/8/4K3 w - - 0 1")))
-    }
 }
 
+@MainActor
 final class PremoveTests: XCTestCase {
-    private let start = Square.board(fromFEN: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
+    private let startFEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
     private func names(_ s: Set<Int>) -> Set<String> { Set(s.map(Square.name)) }
+    private func state(_ fen: String, _ moves: [String] = []) async throws -> Snapshot {
+        Core.shared.boot()
+        return try await Core.shared.decode(Snapshot.self, "state", ["fen": fen, "moves": moves])
+    }
 
-    func testTargets() {
-        XCTAssertEqual(names(Premove.targets(from: Square.index("e2")!, board: start)), ["e3", "e4", "d3", "f3"])
-        XCTAssertEqual(names(Premove.targets(from: Square.index("g1")!, board: start)), ["e2", "f3", "h3"])
-        XCTAssertEqual(names(Premove.targets(from: Square.index("e7")!, board: start)), ["e6", "e5", "d6", "f6"])
+    /// Where a piece may be premoved comes from the rules, with the position.
+    func testTargets() async throws {
+        let start = try await state(startFEN)
+        let t = { (s: String) in Premove.targets(from: Square.index(s)!, in: start) }
+        XCTAssertEqual(names(t("e2")), ["e3", "e4", "d3", "f3"])
+        XCTAssertEqual(names(t("g1")), ["e2", "f3", "h3"])
+        XCTAssertEqual(names(t("e7")), ["e6", "e5", "d6", "f6"])
         // Sliders see through pieces: the position will change before the turn comes.
-        XCTAssertTrue(names(Premove.targets(from: Square.index("f1")!, board: start)).isSuperset(of: ["e2", "c4", "a6", "g2", "h3"]))
-        XCTAssertEqual(Premove.targets(from: Square.index("d1")!, board: start).count, 21)
+        XCTAssertTrue(names(t("f1")).isSuperset(of: ["e2", "c4", "a6", "g2", "h3"]))
+        XCTAssertEqual(t("d1").count, 21)
         // The king may castle ahead.
-        XCTAssertTrue(names(Premove.targets(from: Square.index("e1")!, board: start)).isSuperset(of: ["g1", "c1", "d2", "f2"]))
-        XCTAssertTrue(Premove.targets(from: Square.index("e4")!, board: start).isEmpty, "an empty square")
+        XCTAssertTrue(names(t("e1")).isSuperset(of: ["g1", "c1", "d2", "f2"]))
+        XCTAssertTrue(t("e4").isEmpty, "an empty square")
+        var early = start
+        early.reach = nil
+        XCTAssertTrue(Premove.targets(from: Square.index("e2")!, in: early).isEmpty, "nothing before the rules answer")
+    }
+
+    /// A move drawn before the rules answer moves what the rules say it moves: the castling rook, the pawn taken en passant.
+    func testAMoveDrawnEarlyFollowsTheRules() async throws {
+        let s = try await state("4k3/8/8/3pP3/8/8/8/R3K2R w KQ d6 0 1")
+        var ids: [Int?] = (0..<64).map { s.board[$0].isEmpty ? nil : $0 }
+        var b = s.board
+        Drawn.move("e1g1", board: &b, ids: &ids, legal: s.legal)
+        XCTAssertEqual(b[Square.index("f1")!], "wR")
+        XCTAssertEqual(b[Square.index("h1")!], "")
+        XCTAssertEqual(ids[Square.index("f1")!], Square.index("h1")!, "the rook keeps its identity")
+        b = s.board
+        Drawn.move("e5d6", board: &b, ids: &ids, legal: s.legal)
+        XCTAssertEqual(b[Square.index("d6")!], "wP")
+        XCTAssertEqual(b[Square.index("d5")!], "", "the pawn taken en passant")
+        b = s.board
+        Drawn.move("e5e6", board: &b, ids: &ids, legal: s.legal)
+        XCTAssertEqual(b[Square.index("d5")!], "bP")
     }
 
     func testResolvesOnlyWhenLegal() {

@@ -548,22 +548,9 @@ final class PuzzleModel: BoardModel {
 
     /// Moves the piece at once, carrying its identity so it glides; the rules confirm the board a moment later.
     private func optimistic(_ uci: String) {
-        let c = Array(uci)
-        guard c.count >= 4, let f = Square.index(String(c[0...1])), let t = Square.index(String(c[2...3])) else { return }
         var b = snap.board
         var ids = self.ids
-        let piece = b[f]
-        if piece.hasSuffix("P"), f % 8 != t % 8, b[t].isEmpty {
-            let taken = t + (piece.hasPrefix("w") ? 8 : -8)
-            if (0..<64).contains(taken) { b[taken] = ""; ids[taken] = nil }
-        }
-        if piece.hasSuffix("K"), abs(f % 8 - t % 8) == 2 {
-            let (rf, rt) = t % 8 == 6 ? (t + 1, t - 1) : (t - 2, t + 1)
-            b[rt] = b[rf]; b[rf] = ""; ids[rt] = ids[rf]; ids[rf] = nil
-        }
-        b[t] = c.count == 5 ? String(piece.prefix(1)) + String(c[4]).uppercased() : piece
-        b[f] = ""
-        ids[t] = ids[f]; ids[f] = nil
+        Drawn.move(uci, board: &b, ids: &ids, legal: snap.legal)
         snap.board = b
         snap.last = uci
         snap.legal = []
