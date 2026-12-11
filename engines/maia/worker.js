@@ -11,6 +11,9 @@
 // 64 square tokens x 12 piece channels, always seen from White's side (the
 // board is mirrored when Black is to move); 4352 move logits, from*64+to for
 // every square pair, then 256 promotions.
+//
+// Legal moves come from the Zeist chess rules (zeist_chess.wasm beside this
+// file, built from the Rust crate), asked through its text interface.
 
 "use strict";
 
@@ -27,15 +30,17 @@
   WebAssembly.Memory = Capped;
 })();
 
-importScripts("chess.js", "ort/ort.wasm.min.js");
+importScripts("ort/ort.wasm.min.js");
 
 var MODEL = "maia3_simplified.onnx";
 var NAME = "Maia 3";
 var ELO_MIN = 600;
 var ELO_MAX = 2600;
 
+var START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 var options = { elo: 1500, oppo: 0, multipv: 1 };
-var game = new Chess();
+var rules = null;
+var game = null; // the rules' snapshot of the position: board (64 entries from a8, "" or "wK"), turn, legal
 var session = null;
 var loading = null;
 var chain = Promise.resolve();
@@ -46,6 +51,61 @@ function out(line) {
 
 function base(p) {
   return new URL(p, self.location.href).href;
+}
+
+// The rules' text interface: one request in, one JSON answer out.
+function ask(request) {
+  var x = rules.exports;
+  var bytes = new TextEncoder().encode(request);
+  var ptr = x.zc_alloc(bytes.length);
+  new Uint8Array(x.memory.buffer, ptr, bytes.length).set(bytes);
+  try {
+    x.zc_rules(ptr, bytes.length);
+  } finally {
+    x.zc_free(ptr, bytes.length);
+  }
+  return JSON.parse(new TextDecoder().decode(new Uint8Array(x.memory.buffer, x.zc_result_ptr(), x.zc_result_len())));
+}
+
+// The position after `moves` from `fen`: the rules' snapshot, or null if the
+// FEN is not legal. Moves after an illegal one are left out.
+function setUp(fen, moves) {
+  var opened = ask("open " + fen);
+  if (opened.error) return null;
+  var snap = opened.snap;
+  for (var i = 0; i < moves.length; i++) {
+    var played = ask("play " + opened.id + " " + moves[i]);
+    if (!played.move) {
+      out("info string illegal move: " + moves[i]);
+      break;
+    }
+    snap = played.snap;
+  }
+  ask("close " + opened.id);
+  return snap;
+}
+
+var rulesLoading = null;
+
+function loadRules() {
+  if (rulesLoading) return rulesLoading;
+  rulesLoading = fetch(base("zeist_chess.wasm"))
+    .then(function (r) {
+      if (!r.ok) throw new Error("rules HTTP " + r.status);
+      return r.arrayBuffer();
+    })
+    .then(function (bytes) {
+      return WebAssembly.instantiate(bytes, { env: { zc_post: function () {} } });
+    })
+    .then(function (result) {
+      rules = result.instance;
+      if (!game) game = setUp(START, []);
+    })
+    .catch(function (e) {
+      rulesLoading = null;
+      throw e;
+    });
+  return rulesLoading;
 }
 
 function load() {
@@ -63,6 +123,7 @@ function load() {
         if (!r.ok) throw new Error("model HTTP " + r.status);
         return r.arrayBuffer();
       }),
+      loadRules(),
     ])
       .then(function (bufs) {
         ort.env.wasm.wasmBinary = bufs[0];
@@ -105,35 +166,30 @@ function moveIndex(m, flip) {
 
 function tokens(flip) {
   var t = new Float32Array(64 * 12);
-  var b = game.board(); // b[0] is rank 8
-  for (var row = 0; row < 8; row++) {
-    for (var f = 0; f < 8; f++) {
-      var p = b[row][f];
-      if (!p) continue;
-      var rank = 7 - row;
-      var own = p.color === "w";
-      if (flip) {
-        rank = 7 - rank;
-        own = !own;
-      }
-      t[(rank * 8 + f) * 12 + PIECES[p.type] + (own ? 0 : 6)] = 1;
+  var b = game.board; // b[0] is a8, b[63] is h1
+  for (var i = 0; i < 64; i++) {
+    var p = b[i];
+    if (!p) continue;
+    var f = i % 8;
+    var rank = 7 - Math.floor(i / 8);
+    var own = p[0] === "w";
+    if (flip) {
+      rank = 7 - rank;
+      own = !own;
     }
+    t[(rank * 8 + f) * 12 + PIECES[p[1].toLowerCase()] + (own ? 0 : 6)] = 1;
   }
   return t;
 }
 
-function uciMove(m) {
-  return m.from + m.to + (m.promotion || "");
-}
-
 function go() {
   return load().then(function () {
-    var legal = game.moves({ verbose: true });
+    var legal = game.legal;
     if (!legal.length) {
       out("bestmove 0000");
       return;
     }
-    var flip = game.turn() === "b";
+    var flip = game.turn === "b";
     var elo = options.elo;
     var oppo = options.oppo > 0 ? options.oppo : elo;
     var feeds = {
@@ -146,7 +202,7 @@ function go() {
       var wdl = res.logits_value.data; // loss, draw, win for the side to move
       var ranked = legal
         .map(function (m) {
-          return { move: uciMove(m), logit: logits[moveIndex(m, flip)] };
+          return { move: m.uci, logit: logits[moveIndex(m, flip)] };
         })
         .sort(function (a, b) {
           return b.logit - a.logit || (a.move < b.move ? -1 : 1);
@@ -176,32 +232,26 @@ function go() {
 
 function position(args) {
   var i = 0;
-  var g;
+  var fen;
   if (args[0] === "startpos") {
-    g = new Chess();
+    fen = START;
     i = 1;
   } else if (args[0] === "fen") {
-    var fen = [];
-    for (i = 1; i < args.length && args[i] !== "moves"; i++) fen.push(args[i]);
-    g = new Chess();
-    if (!g.load(fen.join(" "))) {
-      out("info string invalid fen: " + fen.join(" "));
-      return;
-    }
+    var parts = [];
+    for (i = 1; i < args.length && args[i] !== "moves"; i++) parts.push(args[i]);
+    fen = parts.join(" ");
   } else {
     return;
   }
-  if (args[i] === "moves") {
-    for (i = i + 1; i < args.length; i++) {
-      var m = args[i];
-      var done = g.move({ from: m.slice(0, 2), to: m.slice(2, 4), promotion: m.length > 4 ? m[4] : undefined });
-      if (!done) {
-        out("info string illegal move: " + m);
-        break;
-      }
+  var moves = args[i] === "moves" ? args.slice(i + 1) : [];
+  return loadRules().then(function () {
+    var snap = setUp(fen, moves);
+    if (!snap) {
+      out("info string invalid fen: " + fen);
+      return;
     }
-  }
-  game = g;
+    game = snap;
+  });
 }
 
 function setoption(line) {
@@ -250,7 +300,7 @@ function handle(line) {
     case "setoption":
       return setoption(line);
     case "ucinewgame":
-      game = new Chess();
+      if (rules) game = setUp(START, []);
       return;
     case "position":
       return position(args);
