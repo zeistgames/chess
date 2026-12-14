@@ -235,6 +235,14 @@ final class Shelf {
     /// Games and settings are elsewhere and untouched.
     nonisolated static func migrate(_ catalog: [(manifest: Manifest, raw: Data)], in root: URL) {
         let fm = FileManager.default
+        // A pack set aside while its replacement moved in, when the app ended before the new one was in place: put
+        // it back. If the new one made it, the old one goes.
+        for name in (try? fm.contentsOfDirectory(atPath: root.path)) ?? [] {
+            guard let id = asideID(name) else { continue }
+            let final = root.appending(path: id, directoryHint: .isDirectory)
+            if fm.fileExists(atPath: final.path) { try? fm.removeItem(at: root.appending(path: name)) }
+            else { try? fm.moveItem(at: root.appending(path: name), to: final) }
+        }
         guard let ids = try? fm.contentsOfDirectory(atPath: root.path) else { return }
         for id in ids {
             let dir = root.appending(path: id, directoryHint: .isDirectory)
@@ -350,6 +358,7 @@ final class Shelf {
     /// the app's manifest, and only then moves them into place, with the app's manifest written last. Nothing that
     /// could be executed is fetched: program files come from the app. A pack is never half there.
     nonisolated static func fetch(_ m: Manifest, raw: Data, into root: URL = Places.engines, from base: URL,
+                                  step: @Sendable (FetchStep) throws -> Void = { _ in },
                                   progress: @escaping @Sendable (Double) -> Void) async throws {
         let fm = FileManager.default
         let data = m.dataFiles
@@ -370,29 +379,69 @@ final class Shelf {
                 progress(Double(before + min(got, f.bytes)) / Double(total))
             }
             defer { try? fm.removeItem(at: tmp) }
+            try Task.checkCancellation()
             let sha = try fileSHA(tmp)
             let size = (try fm.attributesOfItem(atPath: tmp.path)[.size] as? Int) ?? -1
             guard sha == f.sha256.lowercased(), size == f.bytes else { throw PackError("A file didn't match its checksum.") }
+            try step(.checked(f.path))
+            try Task.checkCancellation()
             try fm.moveItem(at: tmp, to: dest)
             done += f.bytes
             progress(Double(done) / Double(total))
         }
+        try Task.checkCancellation()
         try raw.write(to: staging.appending(path: "manifest.json"))
-        let final = root.appending(path: m.id, directoryHint: .isDirectory)
-        try? fm.removeItem(at: final)
-        try fm.moveItem(at: staging, to: final)
+        try Task.checkCancellation()
         var v = URLResourceValues(); v.isExcludedFromBackup = true
-        var f = final; try? f.setResourceValues(v)
+        var marked = staging; try? marked.setResourceValues(v)
+        try publish(staging, as: m.id, in: root, step: step)
+    }
+
+    /// Moves a finished staging folder into place by rename. A pack already there is first renamed aside
+    /// (`asideName`) and removed only once the new one is in. Cut off between the two renames, the old pack is put
+    /// back here; if the app itself ended there, `migrate` puts it back at the next launch.
+    nonisolated static func publish(_ staging: URL, as id: String, in root: URL, step: (FetchStep) throws -> Void = { _ in }) throws {
+        let fm = FileManager.default
+        let final = root.appending(path: id, directoryHint: .isDirectory)
+        let aside = fm.fileExists(atPath: final.path) ? root.appending(path: asideName(id), directoryHint: .isDirectory) : nil
+        if let aside { try fm.moveItem(at: final, to: aside) }
+        do {
+            try step(.swapping)
+            try fm.moveItem(at: staging, to: final)
+        } catch {
+            if let aside { try? fm.removeItem(at: final); try? fm.moveItem(at: aside, to: final) }
+            throw error
+        }
+        if let aside { try? fm.removeItem(at: aside) }
+    }
+
+    /// The name a pack's folder takes while its replacement moves in: ".old-<id>-<UUID>".
+    nonisolated static func asideName(_ id: String) -> String { ".old-\(id)-\(UUID().uuidString)" }
+
+    /// A pack's id from a folder named by `asideName`, or nil.
+    nonisolated static func asideID(_ name: String) -> String? {
+        guard name.hasPrefix(".old-"), name.count > 5 + 37 else { return nil }
+        let rest = name.dropFirst(5)
+        let id = rest.dropLast(37)
+        guard rest.dropFirst(id.count).first == "-", UUID(uuidString: String(rest.suffix(36))) != nil, !id.isEmpty else { return nil }
+        return String(id)
     }
 
     nonisolated static func fileSHA(_ url: URL) throws -> String {
         let h = try FileHandle(forReadingFrom: url)
         defer { try? h.close() }
         var hasher = SHA256()
-        while let chunk = try h.read(upToCount: 1 << 20), !chunk.isEmpty { hasher.update(data: chunk) }
+        while let chunk = try h.read(upToCount: 1 << 20), !chunk.isEmpty {
+            try Task.checkCancellation()
+            hasher.update(data: chunk)
+        }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 }
+
+/// Points in `Shelf.fetch` where a caller (tests) may step in: a data file has been checked, the pack is about to move
+/// into place.
+enum FetchStep: Sendable { case checked(String), swapping }
 
 struct PackError: Error { let message: String; init(_ m: String) { message = m } }
 

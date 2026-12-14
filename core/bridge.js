@@ -106,6 +106,9 @@ const methods = {
     return { move, pace, bestmove: r.bestmove, ms: r.ms, cut: r.cut, lines: r.lines.map(l => ({ multipv: l.multipv, cp: l.cp, mate: l.mate, move: l.move, depth: l.depth })), settings: s };
   },
 
+  /** Calls a function exported by a module beside this one, as JSON (the app's Core.module). */
+  module: async args => JSON.stringify(await (await import(args.path))[args.fn](args.args || {})),
+
   /** Ends any search now. */
   stop: () => { if (host) host.stop(); return true; },
 };
