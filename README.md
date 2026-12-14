@@ -67,7 +67,7 @@ An engine pack is a folder with a manifest, a worker script that speaks UCI one 
 Core tests need only Node 24:
 
 ```sh
-node --test core/test/*.test.js        # with a Zeist checkout beside this one (or ZEIST_REPO), also checks core/crate/src against it
+node --test core/test/*.test.js        # with a Zeist checkout beside this one (or ZEIST_REPO), also checks core/crate against it
 node core/lessons/check.mjs            # every lesson: shape, legal moves, claims
 node core/lessons/check.mjs --engine   # the same, with Stockfish checking every move (long)
 ```
