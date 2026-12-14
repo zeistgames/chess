@@ -31,7 +31,7 @@ use std::cell::RefCell;
 struct Host {
     games: Vec<Option<Game>>,
     result: Vec<u8>,
-    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    #[cfg_attr(not(all(target_arch = "wasm32", feature = "wasm-api")), allow(dead_code))]
     uci: Option<Uci>,
 }
 thread_local! {
@@ -251,7 +251,7 @@ fn fen_error(e: FenError) -> &'static str {
     }
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(feature = "wasm-api", unsafe(no_mangle))]
 pub extern "C" fn zc_alloc(len: usize) -> *mut u8 {
     let mut buffer = Vec::<u8>::with_capacity(len.max(1));
     let ptr = buffer.as_mut_ptr();
@@ -260,7 +260,7 @@ pub extern "C" fn zc_alloc(len: usize) -> *mut u8 {
 }
 /// # Safety
 /// `ptr` and `len` must be what `zc_alloc` was asked for and returned.
-#[unsafe(no_mangle)]
+#[cfg_attr(feature = "wasm-api", unsafe(no_mangle))]
 pub unsafe extern "C" fn zc_free(ptr: *mut u8, len: usize) {
     drop(unsafe { Vec::from_raw_parts(ptr, 0, len.max(1)) });
 }
@@ -269,29 +269,29 @@ unsafe fn text<'a>(ptr: *const u8, len: usize) -> &'a str {
 }
 /// # Safety
 /// `ptr` must point at `len` readable bytes.
-#[unsafe(no_mangle)]
+#[cfg_attr(feature = "wasm-api", unsafe(no_mangle))]
 pub unsafe extern "C" fn zc_rules(ptr: *const u8, len: usize) {
     let answer = rules(unsafe { text(ptr, len) });
     HOST.with_borrow_mut(|host| host.result = answer.into_bytes());
 }
-#[unsafe(no_mangle)]
+#[cfg_attr(feature = "wasm-api", unsafe(no_mangle))]
 pub extern "C" fn zc_result_ptr() -> *const u8 {
     HOST.with_borrow(|host| host.result.as_ptr())
 }
-#[unsafe(no_mangle)]
+#[cfg_attr(feature = "wasm-api", unsafe(no_mangle))]
 pub extern "C" fn zc_result_len() -> usize {
     HOST.with_borrow(|host| host.result.len())
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "wasm-api"))]
 #[link(wasm_import_module = "env")]
 unsafe extern "C" {
     fn zc_post(ptr: *const u8, len: usize);
 }
 /// # Safety
 /// `ptr` must point at `len` readable bytes.
-#[cfg(target_arch = "wasm32")]
-#[unsafe(no_mangle)]
+#[cfg(all(target_arch = "wasm32", feature = "wasm-api"))]
+#[cfg_attr(feature = "wasm-api", unsafe(no_mangle))]
 pub unsafe extern "C" fn zc_uci(ptr: *const u8, len: usize) {
     let line = unsafe { text(ptr, len) }.to_string();
     // Taken out while it runs, so a line posted mid-search finds nothing borrowed.

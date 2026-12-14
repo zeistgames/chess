@@ -1,5 +1,5 @@
 Source: core/crate in the public repository https://github.com/zeistgames/chess, whose LICENSE holds the full AGPL-3.0 text.
 Built by core/build-wasm.sh from core/crate with rustc 1.100.0 (0ef1bc386 2026-11-09).
-Crate revision: 9f8ad081e9fdc18e9b99e5ae8e7c7037c51d0eb8
+Crate revision: 0f6626db1550bfc4b9148230ab9c101e01e7e897
 Files: zeist_chess.wasm rules.js zeist.js
 Author: Amrith. License: AGPL-3.0-or-later.

@@ -17,5 +17,5 @@ pub mod wasm;
 
 pub use game::{Game, Outcome, Played, Reason};
 pub use notation::FenError;
-pub use queries::Audit;
+pub use queries::{Audit, Refusal};
 pub use position::{Color, Move, MoveKind, Position, START_FEN, BISHOP, KING, KNIGHT, PAWN, QUEEN, ROOK};

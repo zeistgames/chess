@@ -6,6 +6,12 @@ publish = false
 license = "AGPL-3.0-or-later"
 description = "The rules of chess: positions, legal moves, FEN, SAN and how a game ends."
 
+# The plain exports of src/wasm.rs (zc_*), for a page or worker that loads the crate alone. Off where the crate is
+# built into another module, the engine core (engine/core), which has exports of its own.
+[features]
+default = ["wasm-api"]
+wasm-api = []
+
 [lib]
 crate-type = ["rlib", "cdylib"]
 

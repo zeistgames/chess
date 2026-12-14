@@ -49,6 +49,17 @@ impl Move {
     }
 }
 
+/// Why a move the pieces could make is not legal.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Refusal {
+    /// A castling made while the king is in check.
+    FromCheck,
+    /// A castling through a square the other side attacks.
+    ThroughCheck,
+    /// The mover's king is attacked after the move.
+    Check,
+}
+
 /// What a FEN asked for that the board could not back, and whether its piece counts could come from a game.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Audit {
@@ -64,6 +75,46 @@ pub struct Audit {
 }
 
 impl Position {
+    /// Every move the pieces could make that is not legal, with why, in the order `legal` lists moves: those that
+    /// leave the mover's king attacked, and castling with the right held and the squares between empty, refused
+    /// for a king in check, a square it passes attacked, or where it lands.
+    pub fn refused(&self) -> Vec<(Move, Refusal)> {
+        let mut tried = Vec::with_capacity(48);
+        self.pseudo(&mut tried);
+        let us = self.turn;
+        let mut out: Vec<(Move, Refusal)> = Vec::new();
+        for m in tried {
+            let next = self.make(m);
+            if next.king(us) != NO_SQUARE && next.attacked(next.king(us), us.other()) {
+                out.push((m, Refusal::Check));
+            }
+        }
+        let king = self.king(us);
+        let rights = self.castling[us as usize];
+        if king != NO_SQUARE && rights != 0 {
+            let them = us.other();
+            let empty = |s: u8| self.board[usize::from(s)] == 0;
+            let why = |pass: u8, land: u8| {
+                if self.attacked(king, them) {
+                    Some(Refusal::FromCheck)
+                } else if self.attacked(pass, them) {
+                    Some(Refusal::ThroughCheck)
+                } else if self.attacked(land, them) {
+                    Some(Refusal::Check)
+                } else {
+                    None
+                }
+            };
+            if rights & KING_SIDE != 0 && empty(king + 1) && empty(king + 2) && let Some(r) = why(king + 1, king + 2) {
+                out.push((Move { from: king, to: king + 2, piece: KING, captured: 0, promotion: 0, kind: MoveKind::CastleKingSide }, r));
+            }
+            if rights & QUEEN_SIDE != 0 && empty(king - 1) && empty(king - 2) && empty(king - 3) && let Some(r) = why(king - 1, king - 2) {
+                out.push((Move { from: king, to: king - 2, piece: KING, captured: 0, promotion: 0, kind: MoveKind::CastleQueenSide }, r));
+            }
+        }
+        out
+    }
+
     /// The squares the piece on `sq` (0x88) attacks, in a fixed order: a pawn's two forward diagonals, a knight's
     /// jumps, a king's neighbors, a slider's lines up to and including the first piece on each.
     pub fn attacks_from(&self, sq: u8) -> Vec<u8> {

@@ -160,6 +160,69 @@ impl Position {
         }
         Ok(pos)
     }
+    /// A position from a board given square by square, numbered 0 (a8) to 63 (h1), with the castling rights as
+    /// `[K, Q, k, q]` and the en passant square by the same number. Read as `from_fen` reads a FEN: a right the
+    /// board cannot have and an en passant square nobody can take on are dropped, and with `check` the same board
+    /// is refused where `from_fen` would refuse it. Without `check` nothing is refused: for what a side could do in
+    /// a position where it is not to move.
+    pub fn from_board(board: &[Option<(Color, u8)>; 64], turn: Color, castling: [bool; 4], en_passant: Option<u8>, half_moves: u32, check: bool) -> Result<Position, FenError> {
+        let mut pos = Position { board: [0; 128], turn, castling: [0; 2], en_passant: NO_SQUARE, half_moves, move_number: 1, kings: [NO_SQUARE; 2] };
+        let mut kings = [0; 2];
+        for (index, square) in board.iter().enumerate() {
+            let Some((color, kind)) = *square else { continue };
+            if !(PAWN..=KING).contains(&kind) {
+                return Err(FenError::Board);
+            }
+            let sq = (index / 8) * 16 + index % 8;
+            if check && kind == PAWN && (index < 8 || index >= 56) {
+                return Err(FenError::Pawns);
+            }
+            pos.board[sq] = piece(color, kind);
+            if kind == KING {
+                kings[color as usize] += 1;
+                pos.kings[color as usize] = sq as u8;
+            }
+        }
+        if check && kings != [1, 1] {
+            return Err(FenError::Kings);
+        }
+        let rights = [(Color::White, KING_SIDE, E1, H1), (Color::White, QUEEN_SIDE, E1, A1), (Color::Black, KING_SIDE, E8, H8), (Color::Black, QUEEN_SIDE, E8, A8)];
+        for (&(color, side, king, rook), _) in rights.iter().zip(castling).filter(|(_, on)| *on) {
+            if pos.board[usize::from(king)] == piece(color, KING) && pos.board[usize::from(rook)] == piece(color, ROOK) {
+                pos.castling[color as usize] |= side;
+            }
+        }
+        if let Some(index) = en_passant.filter(|&i| i < 64) {
+            let sq = (index / 8) * 16 + index % 8;
+            let (want, passed_from, stands): (u8, i16, i16) = if pos.turn == Color::White { (2, -16, 16) } else { (5, 16, -16) };
+            let them = pos.turn.other();
+            let at = |d: i16| pos.board[(i16::from(sq) + d) as usize];
+            let beside = |d: i16| {
+                let s = i16::from(sq) + stands + d;
+                s & 0x88 == 0 && pos.board[s as usize] == piece(pos.turn, PAWN)
+            };
+            if rank(sq) != want {
+                if check {
+                    return Err(FenError::EnPassant);
+                }
+            } else if at(0) == 0 && at(passed_from) == 0 && at(stands) == piece(them, PAWN) && (beside(-1) || beside(1)) {
+                pos.en_passant = sq;
+            }
+        }
+        if check && pos.attacked(pos.king(pos.turn.other()), pos.turn) {
+            return Err(FenError::Check);
+        }
+        Ok(pos)
+    }
+    /// The castling rights as `[K, Q, k, q]`.
+    pub fn castling_rights(&self) -> [bool; 4] {
+        let [w, b] = self.castling;
+        [w & KING_SIDE != 0, w & QUEEN_SIDE != 0, b & KING_SIDE != 0, b & QUEEN_SIDE != 0]
+    }
+    /// The square a pawn may be taken on in passing, numbered 0 (a8) to 63 (h1), or none.
+    pub fn en_passant_index(&self) -> Option<u8> {
+        (self.en_passant != NO_SQUARE).then(|| rank(self.en_passant) * 8 + file(self.en_passant))
+    }
     pub fn start() -> Position {
         Position::from_fen(START_FEN).expect("the usual start is a position")
     }
