@@ -40,6 +40,8 @@ final class UndoTests: XCTestCase {
         var replies: [String]
         var hold = false
         var calls = 0
+        /// The engine's score for each answer, in centipawns from its side; nil sends none.
+        var cp: Int?
         init(_ replies: [String]) { self.replies = replies }
     }
 
@@ -51,7 +53,9 @@ final class UndoTests: XCTestCase {
             script.calls += 1
             while script.hold { try await Task.sleep(for: .milliseconds(10)) }
             guard !script.replies.isEmpty else { throw CoreError.stale }
-            return ["move": script.replies.removeFirst()]
+            let move = script.replies.removeFirst()
+            if let cp = script.cp { return ["move": move, "lines": [["cp": cp]]] as [String: Any] }
+            return ["move": move]
         }
         await m.resume()
         return m
@@ -171,6 +175,80 @@ final class UndoTests: XCTestCase {
             m.undo()
             s.hold = false
             try await expectBack(m, s, to: [first])
+            done(m, s)
+        }
+    }
+
+    // MARK: What Undo takes back with the moves
+
+    /// The hint arrow, the engine's scores for the moves taken back, and a declined draw that never happened in the
+    /// game as it now stands all go with the moves. Stale scores could make the engine offer a draw or resign.
+    func testUndoTakesBackHintScoresAndADeclinedDraw() async throws {
+        let s = Script(["e7e5", "b8c6"])
+        s.cp = -100
+        let m = try await game(player: "w", start: Self.standard, s)
+        defer { done(m, s) }
+        move(m, "e2e4")
+        try await until(m.record.moves == ["e2e4", "e7e5"] && !m.thinking)
+        move(m, "g1f3")
+        try await until(m.record.moves == ["e2e4", "e7e5", "g1f3", "b8c6"] && !m.thinking)
+        XCTAssertEqual(m.evals, [-100, -100])
+        m.offerDraw()
+        XCTAssertFalse(m.canOfferDraw, "declined this early, so the next offer waits")
+        m.setHint("f1c4")
+        XCTAssertNotNil(m.hint)
+        m.undo()
+        try await expectBack(m, s, to: ["e2e4", "e7e5"])
+        XCTAssertNil(m.hint, "the arrow went with the move it was for")
+        XCTAssertEqual(m.evals, [-100], "only the score for the answer still on the board")
+        XCTAssertTrue(m.canOfferDraw, "the decline was after the position Undo went back to")
+    }
+
+    /// Undo tapped twice before the first has landed takes back one move and counts one undo.
+    func testADoubleTappedUndoCountsOnce() async throws {
+        let s = Script(["e7e5", "b8c6"])
+        let m = try await game(player: "w", start: Self.standard, s)
+        defer { done(m, s) }
+        move(m, "e2e4")
+        try await until(m.record.moves == ["e2e4", "e7e5"] && !m.thinking)
+        move(m, "g1f3")
+        try await until(m.record.moves == ["e2e4", "e7e5", "g1f3", "b8c6"] && !m.thinking)
+        XCTAssertEqual(m.record.undos, 0)
+        m.undo()
+        m.undo()
+        try await expectBack(m, s, to: ["e2e4", "e7e5"])
+        XCTAssertEqual(m.record.undos, 1)
+        m.undo()
+        try await expectBack(m, s, to: [])
+        XCTAssertEqual(m.record.undos, 2)
+    }
+
+    /// Undo while the game is being read again on coming back to the app (resume), in either order: the engine
+    /// never answers for the old position, and never plays the player's move. The engine's replies are one move
+    /// legal only before Undo (Black's) and one legal only after it (White's), so either mistake would show.
+    func testUndoRacingAResume() async throws {
+        for undoFirst in [false, true] {
+            let s = Script(["a7a6", "d2d4", "h2h3"])
+            s.hold = true
+            let m = try await game(player: "w", start: Self.standard, s)
+            move(m, "e2e4")
+            try await until(m.thinking && m.record.moves == ["e2e4"], "thinking after e4")
+            // Leaving the app stops the search; coming back reads the game again.
+            m.leave()
+            if undoFirst {
+                m.undo()
+                Task { await m.resume() }
+            } else {
+                Task { await m.resume() }
+                m.undo()
+            }
+            s.hold = false
+            try await until(m.record.moves.isEmpty && !m.thinking, "undo first: \(undoFirst)")
+            try await Task.sleep(for: .milliseconds(1200))
+            XCTAssertEqual(m.record.moves, [], "undo first: \(undoFirst): no move was played for either side")
+            XCTAssertEqual(m.snap.turn, "w", "undo first: \(undoFirst)")
+            XCTAssertEqual(m.snap.moves, [], "undo first: \(undoFirst): the board is the one after Undo")
+            XCTAssertTrue(m.myTurn, "undo first: \(undoFirst)")
             done(m, s)
         }
     }

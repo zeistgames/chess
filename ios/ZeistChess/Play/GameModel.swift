@@ -87,6 +87,8 @@ final class GameModel {
     private var fallen: String?
     private var nextID = 0
     private var busy = false
+    /// Undo is reading the position it goes back to: no move, no search, and no second Undo until it lands.
+    private var undoing = false
 
     /// The clocks, in a game that has them.
     private(set) var clock: ChessClock?
@@ -102,6 +104,8 @@ final class GameModel {
     var flipped = false
     /// The engine's own evaluation after each of its searches, in centipawns from its side (mates as ±10000).
     private(set) var evals: [Int] = []
+    /// The moves on the board when each of those searches began, so Undo can take back the scores with the moves.
+    private var evalPlies: [Int] = []
     /// A quiet line for a moment: a declined draw.
     private(set) var notice: String?
     /// Moves played when the engine last declined a draw; another offer waits ten moves.
@@ -129,7 +133,7 @@ final class GameModel {
         return side == player ? 0 : 1
     }
     /// Undo takes back your last move (and the engine's answer). Timed games have no Undo.
-    var canUndo: Bool { !timed && !rated && !over && record.moves.count > firstPlayerPly && !busy }
+    var canUndo: Bool { !timed && !rated && !over && record.moves.count > firstPlayerPly && !busy && !undoing }
     /// A rated game: no undo, hints or draw offers, and the engine never resigns or asks for a draw. It plays to its
     /// end on the board or a resignation, which is what Zeist checks.
     var rated: Bool { record.isRated }
@@ -248,8 +252,12 @@ final class GameModel {
 
     /// Reads the position from core (on open, and after the web view restarts), then lets the engine move if due.
     func resume() async {
+        let moves = record.moves
         do {
-            let s = try await Core.shared.decode(Snapshot.self, "state", ["fen": record.startFEN, "moves": record.moves])
+            let s = try await Core.shared.decode(Snapshot.self, "state", ["fen": record.startFEN, "moves": moves])
+            // Undo began or landed while the state was read: this answer is for the moves before it, and Undo sets
+            // up the board and lets the engine move itself.
+            guard record.moves == moves, !undoing else { return }
             snap = s
             resetIDs()
             await refreshPositions()
@@ -357,7 +365,7 @@ final class GameModel {
     }
 
     private func play(_ uci: String, byEngine: Bool) async {
-        guard (!busy || byEngine), !over else { return }
+        guard (!busy || byEngine), !undoing, !over else { return }
         // A move from a side whose time has already run out is not played: its flag falls instead.
         let pressedAt = clockNow()
         if let c = clock, let side = c.flagged(at: pressedAt), side == snap.turn { flag(side); return }
@@ -600,20 +608,24 @@ final class GameModel {
             var attempts = 0
             while true {
                 attempts += 1
+                // Each try, and each answer, must be for the engine's own turn in the position on the board. Undo
+                // racing a resume once let a retry search the player's turn and play the player's move.
+                let moves = record.moves
+                guard id == request, !over, !undoing, snap.turn != record.player, snap.moves == moves else { return }
                 do {
-                    var args: [String: Any] = ["engine": engine.coreArgs, "fen": record.startFEN, "moves": record.moves,
+                    var args: [String: Any] = ["engine": engine.coreArgs, "fen": record.startFEN, "moves": moves,
                                                "settings": settingsAny, "level": record.level, "seed": record.seed]
                     if let c = clock {
                         let now = Self.now(), inc = c.control.increment * 1000
                         args["clock"] = ["wtime": Int(c.remaining("w", at: now) * 1000), "btime": Int(c.remaining("b", at: now) * 1000), "winc": inc, "binc": inc]
                     }
                     let v = try await think(args)
-                    guard id == request, !over else { return }
+                    guard id == request, !over, !undoing, record.moves == moves, snap.turn != record.player else { return }
                     guard let move = (v as? [String: Any])?["move"] as? String,
                           snap.legal.contains(where: { $0.uci == move }) else {
                         throw CoreError.failed("engine returned no legal move")
                     }
-                    if let e = Self.evaluation(v) { evals.append(e) }
+                    if let e = Self.evaluation(v) { evals.append(e); evalPlies.append(moves.count) }
                     if !rated, Self.gaveUp(evals, humanMode: UserDefaults.standard.bool(forKey: Self.humanKey)) {
                         thinking = false
                         let winner = record.player
@@ -627,7 +639,7 @@ final class GameModel {
                     let total = natural && pace != nil ? pace! / 1000 : (timed ? 0 : 0.45)
                     let wait = total - Date().timeIntervalSince(began)
                     if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
-                    guard id == request, !over else { return }
+                    guard id == request, !over, !undoing, record.moves == moves, snap.turn != record.player else { return }
                     thinking = false
                     await play(move, byEngine: true)
                     #if DEBUG
@@ -801,26 +813,50 @@ final class GameModel {
 
     func undo() {
         guard canUndo else { return }
+        // Set at once, so a second tap before this one lands does nothing (and is not counted).
+        undoing = true
         drawOffered = false
+        hint = nil
         request += 1
-        if thinking { thinking = false; Task { _ = try? await Core.shared.call("stop") } }
+        stopThinking()
         let moves = Self.undone(record.moves, start: record.startFEN, player: record.player)
-        record.undos += 1
         selected = nil
         viewPly = nil
         Feel.shared.select()
         Task {
+            defer { undoing = false }
             do {
                 let s = try await Core.shared.decode(Snapshot.self, "state", ["fen": record.startFEN, "moves": moves])
+                // A search begun while the state was read (a resume, say) was for the moves before Undo.
+                request += 1
+                stopThinking()
                 snap = s
                 resetIDs()
                 record.moves = s.moves; record.san = s.san; record.fen = s.fen
+                record.undos += 1
+                rewind(to: s.moves.count)
                 if record.learn == true { GameCards.of(record.id).rewind(to: s.moves.count) }
                 GameLog.shared.save(record)
                 await refreshPositions()
+                undoing = false
                 engineIfDue()
             } catch { trouble = "Undo didn't work. Try again." }
         }
+    }
+
+    private func stopThinking() {
+        if thinking { thinking = false; Task { _ = try? await Core.shared.call("stop") } }
+    }
+
+    /// What goes with the moves Undo takes back: the hint, the engine's scores from searches on later positions, and
+    /// a declined draw offered after the position Undo returns to. The engine's draw offer and resignation read the
+    /// scores, so stale ones could make it offer a draw or resign over moves no longer on the board.
+    private func rewind(to n: Int) {
+        hint = nil
+        let keep = evalPlies.indices.filter { evalPlies[$0] < n }
+        evals = keep.map { evals[$0] }
+        evalPlies = keep.map { evalPlies[$0] }
+        if let d = declinedAt, d > n { declinedAt = nil }
     }
 
     /// The moves after Undo: back to before the player's last move, taking the engine's answer with it if it came.
@@ -993,6 +1029,12 @@ final class GameModel {
     func setPremove(_ uci: String) {
         guard let f = Square.index(uci.prefix(2)), let t = Square.index(uci.dropFirst(2).prefix(2)) else { return }
         premove = (f, t)
+    }
+
+    /// For tests: a hint already shown, without asking an engine.
+    func setHint(_ uci: String) {
+        guard let f = Square.index(uci.prefix(2)), let t = Square.index(uci.dropFirst(2).prefix(2)) else { return }
+        hint = (f, t)
     }
 
     /// For screenshots and tests: set the time left on both clocks.
