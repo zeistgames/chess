@@ -109,7 +109,7 @@ final class Core: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
 
     /// The page to load: core/index.html, or a test page.
     var page: URL
-    let limits: Limits
+    var limits: Limits
     private let pages: [String: Data]
 
     init(page: URL = URL(string: "zchess://app/core/index.html")!, limits: Limits = Limits(), pages: [String: Data] = [:]) {

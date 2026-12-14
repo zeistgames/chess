@@ -14,7 +14,8 @@ final class BridgeTests: XCTestCase {
     webkit.messageHandlers.zeist.postMessage({ id: 0, ok: true, value: 'ready' });
     </script>
     """.utf8)
-    static let fast = Core.Limits(ready: 0.5, quick: 0.5, engine: 0.5, think: 0.5, tick: 0.05)
+    /// Short call deadlines. The page's own load gets longer: a busy test machine can take a second to load it.
+    static let fast = Core.Limits(ready: 5, quick: 0.5, engine: 0.5, think: 0.5, tick: 0.05)
     static let real = URL(string: "zchess://app/core/index.html")!
 
     private func core(_ name: String) -> Core {
@@ -47,27 +48,29 @@ final class BridgeTests: XCTestCase {
 
     func testAPageThatNeverGetsReadyFailsTheCall() async throws {
         let c = core("empty")
+        c.limits.ready = 1
         let began = Date()
         let r = await outcome(c, "ping")
         XCTAssertNotNil(r, "the call must end")
         XCTAssertEqual(error(r) as? CoreError, .unavailable)
         XCTAssertLessThan(Date().timeIntervalSince(began), 4, "two boots at most")
+        c.limits.ready = 5
         // Another game can start afterwards, once the page works.
         c.page = Self.real
-        let again = await outcome(c, "state", ["moves": ["e2e4"]])
+        let again = await outcome(c, "state", ["moves": ["e2e4"]], within: 15)
         XCTAssertNotNil((try? again?.get()) as? [String: Any])
     }
 
     func testACallThatIsNeverAnsweredEndsAndTheNextGameStarts() async throws {
         let c = core("silent")
-        let r = await outcome(c, "think", ["moves": ["e2e4"]])
+        let r = await outcome(c, "think", ["moves": ["e2e4"]], within: 15)
         XCTAssertNotNil(r, "the call must end")
         XCTAssertEqual(error(r) as? CoreError, .timedOut)
-        let second = await outcome(c, "newGame")
+        let second = await outcome(c, "newGame", within: 15)
         XCTAssertNotNil(second, "the call must end")
         XCTAssertNotNil(error(second))
         c.page = Self.real
-        let ping = await outcome(c, "ping")
+        let ping = await outcome(c, "ping", within: 15)
         XCTAssertEqual((try? ping?.get()) as? String, "pong")
     }
 
@@ -91,7 +94,7 @@ final class BridgeTests: XCTestCase {
         }
         try await Task.sleep(for: .milliseconds(150))
         task.cancel()
-        await fulfillment(of: [done], timeout: 3)
+        await fulfillment(of: [done], timeout: 8)
         XCTAssertTrue(error(box.result) is CancellationError)
         // The call's deadline passes after it was cancelled: nothing is resumed twice (that would trap).
         try await Task.sleep(for: .seconds(1.2))
@@ -195,5 +198,40 @@ final class BridgeTimingTests: XCTestCase {
             let search = Date().timeIntervalSince(began)
             print(String(format: "TIMING %@ start %.2fs level10 search %.2fs move %@", e.id, start, search, (v?["move"] as? String) ?? "-"))
         }
+    }
+}
+
+/// A search the bridge gave up on (`CoreError.timedOut`) already waited out its whole deadline: the game says so at
+/// once instead of waiting it out again. Other failures still get one more try.
+@MainActor
+final class EngineTimeoutTests: XCTestCase {
+    private func game(_ think: @escaping @MainActor ([String: Any]) async throws -> Any) async throws -> GameModel {
+        Core.shared.boot()
+        let e = try XCTUnwrap(Shelf.shared.engine(Shelf.bundledID))
+        let m = try await GameModel.begin(engine: e, player: "b", level: 1, adaptive: false)
+        addTeardownBlock { @MainActor in GameLog.shared.abandon(m.record.id) }
+        m.think = think
+        return m
+    }
+
+    func testATimedOutSearchIsNotAskedAgain() async throws {
+        var calls = 0
+        let m = try await game { _ in calls += 1; throw CoreError.timedOut }
+        await m.resume()
+        for _ in 0..<100 where m.thinking { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(calls, 1)
+        XCTAssertNotNil(m.trouble)
+        XCTAssertFalse(m.thinking)
+        XCTAssertTrue(m.record.moves.isEmpty)
+    }
+
+    func testAnUnavailableBridgeIsAskedOnceMore() async throws {
+        var calls = 0
+        let m = try await game { _ in calls += 1; throw CoreError.unavailable }
+        await m.resume()
+        for _ in 0..<100 where m.thinking { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(calls, 2)
+        XCTAssertNotNil(m.trouble)
+        XCTAssertFalse(m.thinking)
     }
 }

@@ -673,7 +673,9 @@ final class GameModel {
                     return
                 } catch {
                     guard id == request else { return }
-                    if attempts < 2 { continue }
+                    // A search the bridge timed out already waited its whole deadline, and the bridge has been made
+                    // again: say so now, and Try again asks the fresh one. Anything else gets one more try.
+                    if attempts < 2, (error as? CoreError) != .timedOut { continue }
                     // A worker that crashed, ran out of memory, or took its web view down with it: say so calmly,
                     // keep the board as it was, and offer Try again, Resign and the way Home.
                     trouble = "\(engine.name) stopped before it could move, perhaps for lack of memory. Try again, or play a smaller engine."
