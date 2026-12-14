@@ -64,4 +64,34 @@ final class LearnPlayUITests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         XCTAssertTrue(card.label.contains("Sicilian Defense"), card.label)
     }
+
+    /// Against a live engine (no -freeze): the card the player's move brought stays up through the engine's reply,
+    /// and goes with the player's next move.
+    func testACardStaysThroughALiveReply() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-reset", "-screen", "game", "-learn", "-moves", "e2e4,c7c5"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["learn-game"].waitForExistence(timeout: 10))
+        let status = app.staticTexts["status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        app.descendants(matching: .any)["sq-g1"].tap()
+        app.descendants(matching: .any)["sq-f3"].tap()
+        let card = app.descendants(matching: .any)["play-card"]
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        XCTAssertTrue(card.label.contains("Sicilian Defense"), card.label)
+        // The engine answers; the card is still up just after and a while after.
+        // (The status reads "... is thinking." until then; once it is the player's move it is plain and may be hidden.)
+        let answered = NSPredicate(format: "exists == false OR NOT (label CONTAINS %@)", "thinking")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: answered, object: status)], timeout: 30), .completed, "the engine answered")
+        usleep(500_000)
+        XCTAssertTrue(card.exists, "up half a second after the reply")
+        sleep(3)
+        XCTAssertTrue(card.exists, "and three seconds after")
+        XCTAssertTrue(card.label.contains("Sicilian Defense"), card.label)
+        // The player's next move puts it away.
+        app.descendants(matching: .any)["sq-b1"].tap()
+        app.descendants(matching: .any)["sq-c3"].tap()
+        let gone = NSPredicate(format: "exists == false OR NOT (label CONTAINS %@)", "Sicilian Defense")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: gone, object: card)], timeout: 10), .completed, "put away by the player's move")
+    }
 }

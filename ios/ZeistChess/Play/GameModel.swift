@@ -121,8 +121,15 @@ final class GameModel {
     var over: Bool { record.finished }
     var myTurn: Bool { !over && snap.turn == record.player && !thinking && viewPly == nil }
     var timed: Bool { record.timeControl != nil }
+    /// The ply of the player's first move: 0 when the player is to move in the start position, 1 when the engine is.
+    /// The player's moves are the plies of this parity, whichever side the start position has to move.
+    var firstPlayerPly: Int { Self.firstPlayerPly(start: record.startFEN, player: record.player) }
+    static func firstPlayerPly(start: String, player: String) -> Int {
+        let side = start.split(separator: " ").dropFirst().first.map(String.init) ?? "w"
+        return side == player ? 0 : 1
+    }
     /// Undo takes back your last move (and the engine's answer). Timed games have no Undo.
-    var canUndo: Bool { !timed && !rated && !over && record.moves.count >= (record.player == "w" ? 1 : 2) && !busy }
+    var canUndo: Bool { !timed && !rated && !over && record.moves.count > firstPlayerPly && !busy }
     /// A rated game: no undo, hints or draw offers, and the engine never resigns or asks for a draw. It plays to its
     /// end on the board or a resignation, which is what Zeist checks.
     var rated: Bool { record.isRated }
@@ -149,9 +156,7 @@ final class GameModel {
     init(record: GameRecord, engine: Engine) {
         self.record = record
         self.engine = engine
-        let initialSide = record.startFEN.split(separator: " ").dropFirst().first ?? "w"
-        let firstMoveByPlayer = initialSide == record.player ? 0 : 1
-        sentStart = record.moves.count > firstMoveByPlayer
+        sentStart = record.moves.count > Self.firstPlayerPly(start: record.startFEN, player: record.player)
         let board = Square.board(fromFEN: record.fen)
         snap = Snapshot(fen: record.fen, turn: record.fen.split(separator: " ").dropFirst().first.map(String.init) ?? "w",
                         board: board, legal: [], check: nil, last: record.moves.last, moves: record.moves, san: record.san, outcome: nil)
@@ -799,10 +804,7 @@ final class GameModel {
         drawOffered = false
         request += 1
         if thinking { thinking = false; Task { _ = try? await Core.shared.call("stop") } }
-        var moves = record.moves
-        moves.removeLast()
-        // Back to your turn: take the engine's answer and your move.
-        if moves.count % 2 != (record.player == "w" ? 0 : 1) { moves.removeLast() }
+        let moves = Self.undone(record.moves, start: record.startFEN, player: record.player)
         record.undos += 1
         selected = nil
         viewPly = nil
@@ -819,6 +821,17 @@ final class GameModel {
                 engineIfDue()
             } catch { trouble = "Undo didn't work. Try again." }
         }
+    }
+
+    /// The moves after Undo: back to before the player's last move, taking the engine's answer with it if it came.
+    /// The player's moves are the plies of firstPlayerPly's parity, so this holds from a start with either side to move.
+    static func undone(_ moves: [String], start: String, player: String) -> [String] {
+        let first = firstPlayerPly(start: start, player: player)
+        var n = moves.count
+        guard n > first else { return moves }
+        n -= 1
+        if n % 2 != first { n -= 1 }
+        return Array(moves.prefix(n))
     }
 
     func resign() {

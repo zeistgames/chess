@@ -1,0 +1,177 @@
+import XCTest
+@testable import ZeistChess
+
+/// Undo takes back the player's last move and the engine's answer, if it came, whichever side the start position has
+/// to move and whichever side the player has. Then it is the player's move and the engine does not answer again.
+@MainActor
+final class UndoTests: XCTestCase {
+    static let standard = GameModel.standardStart
+    /// After 1. e4: Black to move, as a pasted game stepped back to a Black move, or -fen.
+    static let blackToMove = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+
+    override func setUp() async throws { Core.shared.boot() }
+
+    func testTheMovesLeftForEveryStart() {
+        let m = { (n: Int) in (0..<n).map { "m\($0)" } }
+        // (start, player, moves before, moves after)
+        let cases: [(String, String, Int, Int)] = [
+            (Self.standard, "w", 1, 0), (Self.standard, "w", 2, 0), (Self.standard, "w", 3, 2), (Self.standard, "w", 4, 2),
+            (Self.standard, "b", 2, 1), (Self.standard, "b", 3, 1), (Self.standard, "b", 4, 3),
+            (Self.blackToMove, "b", 1, 0), (Self.blackToMove, "b", 2, 0), (Self.blackToMove, "b", 3, 2), (Self.blackToMove, "b", 4, 2),
+            (Self.blackToMove, "w", 2, 1), (Self.blackToMove, "w", 3, 1), (Self.blackToMove, "w", 4, 3),
+        ]
+        for (start, player, before, after) in cases {
+            XCTAssertEqual(GameModel.undone(m(before), start: start, player: player), m(after),
+                           "\(start.split(separator: " ")[1]) to move, player \(player), \(before) moves")
+        }
+        // Nothing of the player's to take back: unchanged.
+        XCTAssertEqual(GameModel.undone([], start: Self.standard, player: "w"), [])
+        XCTAssertEqual(GameModel.undone(m(1), start: Self.standard, player: "b"), m(1))
+        XCTAssertEqual(GameModel.undone(m(1), start: Self.blackToMove, player: "w"), m(1))
+        XCTAssertEqual(GameModel.firstPlayerPly(start: Self.blackToMove, player: "b"), 0)
+        XCTAssertEqual(GameModel.firstPlayerPly(start: Self.blackToMove, player: "w"), 1)
+        XCTAssertEqual(GameModel.firstPlayerPly(start: Self.standard, player: "b"), 1)
+    }
+
+    // MARK: A live game
+
+    /// A game whose engine answers with `replies` in order, or holds while `hold` is set (still thinking).
+    @MainActor final class Script {
+        var replies: [String]
+        var hold = false
+        var calls = 0
+        init(_ replies: [String]) { self.replies = replies }
+    }
+
+    private func game(player: String, start: String, _ script: Script) async throws -> GameModel {
+        UserDefaults.standard.set(false, forKey: GameModel.paceKey)
+        let e = try XCTUnwrap(Shelf.shared.engine(Shelf.bundledID))
+        let m = try await GameModel.begin(engine: e, player: player, level: 1, adaptive: false, start: start)
+        m.think = { _ in
+            script.calls += 1
+            while script.hold { try await Task.sleep(for: .milliseconds(10)) }
+            guard !script.replies.isEmpty else { throw CoreError.stale }
+            return ["move": script.replies.removeFirst()]
+        }
+        await m.resume()
+        return m
+    }
+
+    private func done(_ m: GameModel, _ script: Script) {
+        script.hold = false
+        m.leave()
+        GameLog.shared.abandon(m.record.id)
+        UserDefaults.standard.removeObject(forKey: GameModel.paceKey)
+    }
+
+    private func until(_ what: @autoclosure () -> Bool, _ message: String = "") async throws {
+        for _ in 0..<300 where !what() { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(what(), message)
+    }
+
+    private func move(_ m: GameModel, _ uci: String) {
+        m.drop(from: Square.index(String(uci.prefix(2)))!, to: Square.index(String(uci.dropFirst(2).prefix(2)))!)
+    }
+
+    /// After Undo: these moves, the player to move, and the engine quiet (it does not answer again).
+    private func expectBack(_ m: GameModel, _ script: Script, to moves: [String], file: StaticString = #filePath, line: UInt = #line) async throws {
+        try await until(m.record.moves == moves && !m.thinking, "back to \(moves), got \(m.record.moves)")
+        let calls = script.calls
+        try await Task.sleep(for: .milliseconds(800))
+        XCTAssertEqual(m.record.moves, moves, "the engine did not answer again", file: file, line: line)
+        XCTAssertEqual(script.calls, calls, "nor start thinking", file: file, line: line)
+        XCTAssertEqual(m.snap.turn, m.player, "the player's move", file: file, line: line)
+        XCTAssertTrue(m.myTurn, file: file, line: line)
+    }
+
+    func testWhiteFromTheUsualStart() async throws {
+        let s = Script(["e7e5"])
+        let m = try await game(player: "w", start: Self.standard, s)
+        defer { done(m, s) }
+        XCTAssertFalse(m.canUndo)
+        move(m, "e2e4")
+        try await until(m.record.moves == ["e2e4", "e7e5"])
+        XCTAssertTrue(m.canUndo)
+        m.undo()
+        try await expectBack(m, s, to: [])
+    }
+
+    func testBlackFromTheUsualStart() async throws {
+        let s = Script(["e2e4", "g1f3"])
+        let m = try await game(player: "b", start: Self.standard, s)
+        defer { done(m, s) }
+        try await until(m.record.moves == ["e2e4"])
+        XCTAssertFalse(m.canUndo, "only the engine has moved")
+        move(m, "e7e5")
+        try await until(m.record.moves == ["e2e4", "e7e5", "g1f3"])
+        m.undo()
+        try await expectBack(m, s, to: ["e2e4"])
+    }
+
+    /// The reported case: -player b -fen (Black to move), e5, the engine's d4, Undo.
+    func testBlackFromAStartWithBlackToMove() async throws {
+        let s = Script(["d2d4", "g1f3"])
+        let m = try await game(player: "b", start: Self.blackToMove, s)
+        defer { done(m, s) }
+        XCTAssertFalse(m.canUndo)
+        move(m, "e7e5")
+        try await until(m.record.moves == ["e7e5", "d2d4"])
+        XCTAssertTrue(m.canUndo)
+        m.undo()
+        try await expectBack(m, s, to: [])
+        // And again, two moves in.
+        move(m, "e7e5")
+        try await until(m.record.moves == ["e7e5", "g1f3"])
+        s.replies = ["d2d4"]
+        move(m, "b8c6")
+        try await until(m.record.moves == ["e7e5", "g1f3", "b8c6", "d2d4"])
+        m.undo()
+        try await expectBack(m, s, to: ["e7e5", "g1f3"])
+    }
+
+    func testWhiteFromAStartWithBlackToMove() async throws {
+        let s = Script(["e7e5", "b8c6"])
+        let m = try await game(player: "w", start: Self.blackToMove, s)
+        defer { done(m, s) }
+        try await until(m.record.moves == ["e7e5"])
+        XCTAssertFalse(m.canUndo, "only the engine has moved")
+        move(m, "g1f3")
+        try await until(m.record.moves == ["e7e5", "g1f3", "b8c6"])
+        m.undo()
+        try await expectBack(m, s, to: ["e7e5"])
+    }
+
+    /// Undo while the engine is still thinking about its answer to the player's first move: that move goes, and the
+    /// answer never comes. For each start and side where the player moves first.
+    func testUndoWhileTheEngineThinksAfterTheFirstMove() async throws {
+        for (start, player, first) in [(Self.standard, "w", "e2e4"), (Self.blackToMove, "b", "e7e5")] {
+            let s = Script(["a7a6", "a2a3"])
+            s.hold = true
+            let m = try await game(player: player, start: start, s)
+            move(m, first)
+            try await until(m.thinking && m.record.moves == [first], "\(player): thinking after \(first)")
+            XCTAssertTrue(m.canUndo, "\(player): the player's first move can be taken back")
+            m.undo()
+            s.hold = false
+            try await expectBack(m, s, to: [])
+            done(m, s)
+        }
+    }
+
+    /// The same, a few moves in, with the engine to move first.
+    func testUndoWhileTheEngineThinksLater() async throws {
+        for (start, player, first, mine, held) in [(Self.standard, "b", "e2e4", "e7e5", "g1f3"), (Self.blackToMove, "w", "e7e5", "g1f3", "b8c6")] {
+            let s = Script([first])
+            let m = try await game(player: player, start: start, s)
+            try await until(m.record.moves == [first])
+            s.hold = true
+            s.replies = [held]
+            move(m, mine)
+            try await until(m.thinking && m.record.moves == [first, mine], "\(player): thinking after \(mine)")
+            m.undo()
+            s.hold = false
+            try await expectBack(m, s, to: [first])
+            done(m, s)
+        }
+    }
+}

@@ -97,6 +97,52 @@ final class LearnPlayTests: XCTestCase {
         XCTAssertEqual(g.current?.key, "castling", "it can come again when it happens again")
     }
 
+    /// Against a live engine the reply comes straight after the player's move: the card stays through it and goes
+    /// with the player's next move. From both sides, and from a start with Black to move.
+    func testACardStaysThroughTheEnginesReply() async {
+        let all = [card("castling", shows: 3, ply: 3)]
+        let fake: ([String], String, String, Bool, Bool) async -> [PlayCard] = { moves, _, _, _, _ in all.filter { $0.shows <= moves.count } }
+        let m = { (n: Int) in Array(repeating: "m", count: n) }
+        let blackToMove = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+        // Each side, from the usual start and from one with Black to move.
+        for (player, fen) in [("w", GameModel.standardStart), ("b", blackToMove), ("b", GameModel.standardStart), ("w", blackToMove)] {
+            let g = GameCards(gameID: UUID(), defaults: UserDefaults(suiteName: "learn-play-\(UUID())")!)
+            let mine = GameModel.firstPlayerPly(start: fen, player: player) // the player's plies have this parity
+            let brings = mine == 0 ? 3 : 4 // moves after the player's move that brings it (shows 3 is due by then)
+            await g.update(moves: m(brings), player: player, fen: fen, learn: true, over: false, cards: fake)
+            XCTAssertEqual(g.current?.key, "castling", "\(player) from \(fen): shown")
+            await g.update(moves: m(brings + 1), player: player, fen: fen, learn: true, over: false, cards: fake)
+            XCTAssertEqual(g.current?.key, "castling", "\(player) from \(fen): the engine's reply leaves it up")
+            await g.update(moves: m(brings + 2), player: player, fen: fen, learn: true, over: false, cards: fake)
+            XCTAssertNil(g.current, "\(player) from \(fen): the player's next move puts it away")
+        }
+    }
+
+    /// The same through core's real cards and a live engine: a Sicilian reached by the player's 2. Nf3 stays up when
+    /// the engine answers at once, then goes with the player's next move. Undo of the move that brought it takes it
+    /// back, and playing it again brings it again.
+    func testAnOpeningCardWithALiveReply() async throws {
+        let g = GameCards(gameID: UUID(), defaults: UserDefaults(suiteName: "learn-play-\(UUID())")!)
+        let fen = GameModel.standardStart
+        func play(_ moves: [String]) async { await g.update(moves: moves, player: "w", fen: fen, learn: true, over: false) }
+        await play(["e2e4", "c7c5"])
+        XCTAssertNil(g.current, "the engine's move reached it: it waits for the player")
+        await play(["e2e4", "c7c5", "g1f3"])
+        XCTAssertTrue(g.current?.title.contains("Sicilian Defense") == true, "\(String(describing: g.current))")
+        await play(["e2e4", "c7c5", "g1f3", "d7d6"])
+        XCTAssertTrue(g.current?.title.contains("Sicilian Defense") == true, "the reply leaves it up")
+        // Undo (the reply and the player's move): the card the move brought goes with it.
+        g.rewind(to: 2)
+        await play(["e2e4", "c7c5"])
+        XCTAssertNil(g.current)
+        await play(["e2e4", "c7c5", "g1f3"])
+        XCTAssertTrue(g.current?.title.contains("Sicilian Defense") == true, "it comes again with the move")
+        await play(["e2e4", "c7c5", "g1f3", "b8c6"])
+        XCTAssertNotNil(g.current, "and stays through the reply")
+        await play(["e2e4", "c7c5", "g1f3", "b8c6", "d2d4"])
+        XCTAssertFalse(g.current?.title.contains("Sicilian Defense") == true, "the player's next move puts it away")
+    }
+
     func testNothingOutsideLearn() async {
         let none = await LearnPlay.cards(moves: ["e2e4", "c7c5"], player: "w", fen: GameModel.standardStart, learn: false, over: false)
         XCTAssertTrue(none.isEmpty)

@@ -80,9 +80,9 @@ enum LearnPlay {
 }
 
 /// The cards of one game: the one showing, those waiting their turn, and everything that came up (for the end of the
-/// game). One at a time, in order: each stays until the next move or until put away, then the next comes. What has
-/// been shown is kept with the game, so a card never comes back, even after the app is closed; a move taken back
-/// takes its card back with it, so it can come again if it happens again.
+/// game). One at a time, in order: each stays until the player's next move or until put away, then the next comes.
+/// What has been shown is kept with the game, so a card never comes back, even after the app is closed; a move taken
+/// back takes its card back with it, so it can come again if it happens again.
 @MainActor @Observable
 final class GameCards {
     private(set) var current: ShownCard?
@@ -119,7 +119,8 @@ final class GameCards {
                 cards: (([String], String, String, Bool, Bool) async -> [PlayCard])? = nil) async {
         let n = list.count
         if n < moves || shown.values.contains(where: { $0 > n }) { rewind(to: n) }
-        else if n > moves, current != nil, shownAt < n { current = nil } // a card stays until the next move
+        // A card stays until the player's next move. The opponent's reply leaves it up.
+        else if n > moves, current != nil, Self.playerMoved(from: shownAt, to: n, player: player, fen: fen) { current = nil }
         moves = n
         asked += 1
         let ask = asked
@@ -135,10 +136,18 @@ final class GameCards {
         if current == nil { next() }
     }
 
+    /// Whether one of the plies from `from` up to `to` was the player's move. Ply i is the side to move in the start
+    /// position (fen) when i is even, the other side when odd; no fen means White starts.
+    static func playerMoved(from: Int, to: Int, player: String, fen: String) -> Bool {
+        let first = GameModel.firstPlayerPly(start: fen.isEmpty ? GameModel.standardStart : fen, player: player)
+        return (max(from, 0)..<max(to, from)).contains { $0 % 2 == first }
+    }
+
     /// A move taken back can no longer prove a card, even after the game is reopened.
     func rewind(to ply: Int) {
         asked += 1
         moves = ply
+        shownAt = min(shownAt, ply)
         let kept = shown.filter { $0.value <= ply }
         if kept != shown {
             shown = kept
