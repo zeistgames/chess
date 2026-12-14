@@ -74,6 +74,19 @@ final class BridgeTests: XCTestCase {
         XCTAssertEqual((try? ping?.get()) as? String, "pong")
     }
 
+    /// A page that gets ready and then hangs is made again each time: its ready message counts as the page working.
+    func testAPageThatGetsReadyAgainIsRecoveredAgain() async throws {
+        let c = core("silent")
+        let first = await outcome(c, "ping", within: 15)
+        XCTAssertEqual(error(first) as? CoreError, .timedOut)
+        for _ in 0..<200 where !c.isReady { try await Task.sleep(for: .milliseconds(20)) }
+        let generation = c.generation
+        let second = await outcome(c, "ping", within: 15)
+        XCTAssertEqual(error(second) as? CoreError, .timedOut)
+        XCTAssertNotNil(c.webView, "made again, not given up on")
+        XCTAssertEqual(c.generation, generation + 1)
+    }
+
     func testOnlyTheCurrentWebViewIsHeard() async throws {
         let c = core("empty")
         c.boot()
@@ -220,7 +233,7 @@ final class EngineTimeoutTests: XCTestCase {
         await m.resume()
         for _ in 0..<100 where m.thinking { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(calls, 1)
-        XCTAssertNotNil(m.trouble)
+        XCTAssertEqual(m.trouble, "\(m.engine.name) didn't answer. Try again.")
         XCTAssertFalse(m.thinking)
         XCTAssertTrue(m.record.moves.isEmpty)
     }
@@ -233,5 +246,57 @@ final class EngineTimeoutTests: XCTestCase {
         XCTAssertEqual(calls, 2)
         XCTAssertNotNil(m.trouble)
         XCTAssertFalse(m.thinking)
+    }
+}
+
+/// A screen that goes away while its board is set up (its .task is cancelled) shows no error, and sets the board up
+/// again when it comes back.
+@MainActor
+final class CancelledSetUpTests: XCTestCase {
+    func testAPuzzleCutOffBySetUpStartsAgain() async throws {
+        Core.shared.boot()
+        let d = UserDefaults(suiteName: "cut-puzzle-\(UUID())")!
+        let p = try XCTUnwrap(PuzzleSet.shared.daily?.puzzle(2))
+        var cut = true
+        let m = PuzzleModel(source: .daily(day: 2, puzzle: p, start: "2026-11-16"), defaults: d, rules: { fen, moves in
+            if cut { cut = false; throw CancellationError() }
+            return try await PuzzleModel.coreRules(fen, moves)
+        }, pace: 0)
+        await m.start()
+        XCTAssertEqual(m.line, "", "no error for a screen that went away")
+        XCTAssertNotEqual(m.phase, .empty)
+        await m.start()
+        XCTAssertEqual(m.phase, .solve, "set up again on the next appearance")
+    }
+
+    func testALessonCutOffBySetUpStartsAgain() async throws {
+        Core.shared.boot()
+        let lib = LessonLibrary(folder: LessonFixtures.folder)
+        let lesson = try XCTUnwrap(lib.lesson("checkmates-scholars-mate"))
+        var cut = true
+        let m = LessonModel(lesson: lesson, store: LearnStore(defaults: UserDefaults(suiteName: "cut-lesson-\(UUID())")!), rules: { fen, moves in
+            if cut { cut = false; throw CancellationError() }
+            return try await PuzzleModel.coreRules(fen, moves)
+        }, pace: 0)
+        await m.start()
+        XCTAssertNotEqual(m.phase, .broken, "no error for a screen that went away")
+        await m.start()
+        XCTAssertNotEqual(m.phase, .broken)
+        XCTAssertNotEqual(m.phase, .loading, "set up again on the next appearance")
+    }
+
+    func testAGameScreenCutOffWhileReadingShowsNoTrouble() async throws {
+        Core.shared.boot()
+        _ = try await Core.shared.call("ping")
+        let e = try XCTUnwrap(Shelf.shared.engine(Shelf.bundledID))
+        let m = try await GameModel.begin(engine: e, player: "w", level: 1, adaptive: false)
+        addTeardownBlock { @MainActor in GameLog.shared.abandon(m.record.id) }
+        let t = Task { await m.resume() }
+        t.cancel()
+        await t.value
+        XCTAssertNil(m.trouble)
+        await m.resume()
+        XCTAssertNil(m.trouble)
+        XCTAssertFalse(m.snap.legal.isEmpty, "read again on the next appearance")
     }
 }

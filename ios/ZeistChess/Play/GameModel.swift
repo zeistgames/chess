@@ -275,6 +275,9 @@ final class GameModel {
             else if rated, !over, s.moves.count >= Self.moveLimit { finish(Snapshot.Outcome(result: "1/2-1/2", reason: "move-limit", winner: nil)) }
             resumeClock()
             engineIfDue()
+        } catch is CancellationError {
+            // The screen went away while the position was read; it reads it again when it is back.
+            return
         } catch {
             trouble = "The board couldn't be set up. Try again."
         }
@@ -671,11 +674,15 @@ final class GameModel {
                     if attempts < 2 { continue }
                     trouble = "\(engine.name) couldn't find a move in time. Try again."
                     return
+                } catch CoreError.timedOut {
+                    // The bridge waited the search's whole deadline and has been made again: say so now, and Try
+                    // again asks the fresh one.
+                    guard id == request else { return }
+                    trouble = "\(engine.name) didn't answer. Try again."
+                    return
                 } catch {
                     guard id == request else { return }
-                    // A search the bridge timed out already waited its whole deadline, and the bridge has been made
-                    // again: say so now, and Try again asks the fresh one. Anything else gets one more try.
-                    if attempts < 2, (error as? CoreError) != .timedOut { continue }
+                    if attempts < 2 { continue }
                     // A worker that crashed, ran out of memory, or took its web view down with it: say so calmly,
                     // keep the board as it was, and offer Try again, Resign and the way Home.
                     trouble = "\(engine.name) stopped before it could move, perhaps for lack of memory. Try again, or play a smaller engine."

@@ -25,9 +25,11 @@ struct LessonScreen: View {
         .foregroundStyle(Z.ink)
         .toolbar(.hidden, for: .navigationBar)
         .task(id: id) {
-            guard model?.lesson.id != id, let l = library.lesson(id) else { return }
-            let m = LessonModel(lesson: l)
-            model = m
+            // Runs on every appearance: a step whose set-up was cut off when the screen went away is set up again
+            // (start() does nothing once a step has been set up).
+            guard let l = library.lesson(id) else { return }
+            if model?.lesson.id != id { model = LessonModel(lesson: l) }
+            guard let m = model else { return }
             var step: Int?
             #if DEBUG
             if Debug.value("-lesson") == id { step = Debug.value("-lesson-step").flatMap { $0 == "last" ? l.steps.count - 1 : Int($0) } }

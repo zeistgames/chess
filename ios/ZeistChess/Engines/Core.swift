@@ -180,7 +180,9 @@ final class Core: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     /// blocked), so one rule each.
     static let offline = #"[{"trigger":{"url-filter":"^https?://"},"action":{"type":"block"}},{"trigger":{"url-filter":"^wss?://"},"action":{"type":"block"}}]"#
 
-    /// The web view sits in the window, almost invisible, so iOS keeps its timers running.
+    /// The web view sits in the window, almost invisible, so iOS keeps its timers running. The app has one scene. If
+    /// iPad multiple windows are ever turned on, this picks the first key window, and `wait` reads the app's state as a
+    /// whole: the web view should then follow a scene that is in front.
     private func attach(_ w: WKWebView) {
         if let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first {
             window.insertSubview(w, at: 0)
@@ -291,6 +293,7 @@ final class Core: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         if id == 0 {
             guard !ready else { return }
             ready = true
+            recoveries = 0
             readyTimer?.cancel()
             readyTimer = nil
             let waiters = waitingForReady
@@ -338,7 +341,8 @@ final class Core: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     }
 
     private func once(_ method: String, _ args: [String: Any]) async throws -> Data {
-        try await whenReady()
+        // The web view may have been made again between its ready message and this task running: wait for that one.
+        repeat { try await whenReady() } while !ready || web == nil
         guard let web else { throw CoreError.restarted }
         let id = nextID
         nextID += 1

@@ -101,10 +101,10 @@ struct ThemePuzzleScreen: View {
         .foregroundStyle(Z.ink)
         .toolbar(.hidden, for: .navigationBar)
         .task {
-            guard model == nil, let t = set.theme(id) else { return }
-            let m = PuzzleModel(source: .theme(t))
-            model = m
-            await m.start()
+            // Runs on every appearance: a puzzle whose set-up was cut off when the screen went away is set up again
+            // (start() does nothing once a puzzle has been set up).
+            if model == nil, let t = set.theme(id) { model = PuzzleModel(source: .theme(t)) }
+            await model?.start()
         }
     }
 }

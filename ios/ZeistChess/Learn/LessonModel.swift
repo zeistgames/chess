@@ -239,6 +239,10 @@ final class LessonModel: BoardModel {
             if let carry, step.kind != .show || line.isEmpty { line = carry; carried = true }
             if step.kind == .show { done() } else { phase = .ready }
             shownAt = .now
+        } catch is CancellationError {
+            // The screen went away while the step was set up: start() sets it up again when it is back.
+            guard t == token else { return }
+            started = false
         } catch {
             guard t == token else { return }
             phase = .broken

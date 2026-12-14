@@ -341,6 +341,10 @@ final class PuzzleModel: BoardModel {
             try await advance(p.moves[0], opponent: true)
             guard t == token else { return }
             phase = .solve
+        } catch is CancellationError {
+            // The screen went away while the puzzle was set up: start() sets it up again when it is back.
+            guard t == token else { return }
+            started = false
         } catch {
             guard t == token else { return }
             phase = .empty
