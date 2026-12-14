@@ -121,7 +121,7 @@ The player makes a move.
 
 The move is always made by the side at the bottom of the board. If the accepted moves lead to different positions, the next step has its own `fen`.
 
-When the player makes the right move, the reply is played and the lesson goes on to the next step by itself after a short pause; the `after` line stays under the board until the player's next move. Back and Next are always there to step either way. Next is never locked: on a `move` step the player has not solved, Next plays the first accepted move for them.
+When the player makes the right move, the reply is played and the lesson goes on to the next step by itself after a short pause; the `after` line stays under the board until the player's next move. Back and Next are always there to step either way. Next is never locked: on a `move` step the player has not solved, Next plays the first accepted move for them. The app ignores a tap on Next in the first 0.35 seconds after a step appears, so the second tap of a double tap can't show the answer to the step the first tap just opened.
 
 ### pick
 

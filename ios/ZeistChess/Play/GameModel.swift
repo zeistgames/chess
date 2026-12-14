@@ -259,6 +259,12 @@ final class GameModel {
             // up the board and lets the engine move itself.
             guard record.moves == moves, !undoing else { return }
             snap = s
+            // The rules' own spelling of the moves is the one kept, so the engine's check that its answer is for the
+            // board (snap.moves == record.moves) can't fail on a saved move spelled another way.
+            if s.moves != record.moves {
+                record.moves = s.moves; record.san = s.san; record.fen = s.fen
+                GameLog.shared.save(record)
+            }
             resetIDs()
             await refreshPositions()
             if record.openingName == nil { nameOpening() }
@@ -709,7 +715,7 @@ final class GameModel {
     private(set) var drawOffered = false
 
     func acceptDraw() {
-        guard drawOffered, !over else { return }
+        guard drawOffered, !over, !undoing else { return }
         drawOffered = false
         request += 1
         premove = nil
@@ -768,7 +774,8 @@ final class GameModel {
                 else { return }
                 s["nodes"] = 300_000
                 let v = try await Core.shared.call("think", ["engine": helper.coreArgs, "fen": start, "moves": moves, "settings": s, "level": 10, "seed": record.seed])
-                guard record.moves == moves, myTurn, let m = (v as? [String: Any])?["move"] as? String,
+                // Not while Undo is landing: the hint would be for a position about to go, and must not be counted.
+                guard record.moves == moves, myTurn, !undoing, let m = (v as? [String: Any])?["move"] as? String,
                       let f = Square.index(m.prefix(2)), let t = Square.index(m.dropFirst(2).prefix(2)) else { return }
                 hint = (f, t)
                 record.hints = (record.hints ?? 0) + 1
@@ -815,8 +822,6 @@ final class GameModel {
         guard canUndo else { return }
         // Set at once, so a second tap before this one lands does nothing (and is not counted).
         undoing = true
-        drawOffered = false
-        hint = nil
         request += 1
         stopThinking()
         let moves = Self.undone(record.moves, start: record.startFEN, player: record.player)
@@ -834,6 +839,7 @@ final class GameModel {
                 resetIDs()
                 record.moves = s.moves; record.san = s.san; record.fen = s.fen
                 record.undos += 1
+                drawOffered = false
                 rewind(to: s.moves.count)
                 if record.learn == true { GameCards.of(record.id).rewind(to: s.moves.count) }
                 GameLog.shared.save(record)

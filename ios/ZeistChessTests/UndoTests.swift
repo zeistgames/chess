@@ -252,4 +252,37 @@ final class UndoTests: XCTestCase {
             done(m, s)
         }
     }
+
+    /// A saved game read again on resume. The rules accept each move in one spelling only: a game saved with castling
+    /// spelled king-takes-rook (e1h1) or an uppercase promotion says it can't be set up, and never sits silent with
+    /// the engine waiting. The spelling the rules give back is the one kept, so the engine's check that its answer is
+    /// for the board holds.
+    func testASavedGameResumesInTheRulesSpelling() async throws {
+        let e = try XCTUnwrap(Shelf.shared.engine(Shelf.bundledID))
+        UserDefaults.standard.set(false, forKey: GameModel.paceKey)
+        defer { UserDefaults.standard.removeObject(forKey: GameModel.paceKey) }
+        let first = try await GameModel.begin(engine: e, player: "w", level: 1, adaptive: false)
+        var rec = first.record
+        first.leave()
+        GameLog.shared.abandon(rec.id)
+
+        rec.moves = ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5", "e1h1"]
+        let odd = GameModel(record: rec, engine: e)
+        let s = Script(["g8f6"])
+        odd.think = { _ in s.calls += 1; return ["move": s.replies.removeFirst()] }
+        await odd.resume()
+        XCTAssertNotNil(odd.trouble, "e1h1: the board says it can't be set up")
+        XCTAssertEqual(s.calls, 0)
+        XCTAssertFalse(odd.thinking)
+
+        rec.moves = ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5", "e1g1"]
+        let usual = GameModel(record: rec, engine: e)
+        usual.think = { _ in s.calls += 1; return ["move": s.replies.removeFirst()] }
+        await usual.resume()
+        try await until(usual.record.moves.count == 8 && !usual.thinking, "the engine answers on resume")
+        XCTAssertEqual(usual.record.moves.last, "g8f6")
+        XCTAssertNil(usual.trouble)
+        usual.leave()
+        GameLog.shared.abandon(rec.id)
+    }
 }
