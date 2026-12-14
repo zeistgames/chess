@@ -385,7 +385,7 @@ struct HelpSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Text(model.engineName).font(Z.title(36)).lineLimit(2).minimumScaleFactor(0.6)
-                if let line = model.engine.manifest.line { Text(line).font(Z.text(16)).foregroundStyle(Z.soft) }
+                if let line = model.engine.line { Text(line).font(Z.text(16)).foregroundStyle(Z.soft) }
                 Text("How it plays").zLabel().padding(.top, 6)
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(rules.enumerated()), id: \.offset) { i, rule in

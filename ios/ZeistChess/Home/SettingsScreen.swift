@@ -336,7 +336,7 @@ struct EngineRow: View {
                     Text(m.name).font(Z.title(19, relativeTo: .headline)).lineLimit(1).minimumScaleFactor(0.75)
                     if m.version.count <= 9 { Text(m.version).font(Z.text(12)).foregroundStyle(Z.dim).lineLimit(1) }
                 }
-                if let line = m.line { Text(line).font(Z.text(14)).foregroundStyle(Z.soft).lineLimit(2).truncationMode(.tail).fixedSize(horizontal: false, vertical: true) }
+                if let line = e.line { Text(line).font(Z.text(14)).foregroundStyle(Z.soft).fixedSize(horizontal: false, vertical: true) }
                 HStack(spacing: 5) {
                     Text(size).lineLimit(1)
                     Text("·")

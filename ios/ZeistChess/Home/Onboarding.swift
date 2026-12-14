@@ -174,7 +174,7 @@ struct Onboarding: View {
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(e.name).font(Z.title(18, relativeTo: .headline)).lineLimit(1)
-                    if let l = e.manifest.line { Text(l).font(Z.text(13.5)).foregroundStyle(Z.soft).lineLimit(2).fixedSize(horizontal: false, vertical: true) }
+                    if let l = e.line { Text(l).font(Z.text(13.5)).foregroundStyle(Z.soft).fixedSize(horizontal: false, vertical: true) }
                 }
                 Spacer(minLength: 8)
                 Text(fixed ? "Built in" : Bytes.say(e.manifest.downloadBytes)).font(Z.text(13)).foregroundStyle(Z.dim).monospacedDigit()

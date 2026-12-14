@@ -145,6 +145,15 @@ struct Engine: Identifiable, Hashable, Sendable {
 
     var id: String { manifest.id }
     var name: String { manifest.name }
+    /// The short line under the engine's name. The pack's line is shared with the web, where it can be wrong for the
+    /// app: Stockfish Lite is a download on the web but built in here, and the Zeist engine has ten levels outside
+    /// rated games, not eight. The app's own words win where they exist.
+    var line: String? { Self.appLines[manifest.id] ?? manifest.line }
+    static let appLines: [String: String] = [
+        "zeist": "Zeist's own engine, the one you play in rated games.",
+        "stockfish-lite": "Stockfish 19 with a smaller network, built into the app.",
+        "ethereal": "Andrew Grant's engine in its classical build, with a hand-tuned evaluation.",
+    ]
     /// The folder the web view loads the pack from (zchess://app/engines/<id>/).
     var base: String { "zchess://app/engines/\(manifest.id)/" }
 }

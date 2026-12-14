@@ -170,7 +170,7 @@ struct PickerSheet: View {
             EngineFace(id: e.id, name: e.name, size: 38)
             VStack(alignment: .leading, spacing: 3) {
                 Text(e.name).font(Z.title(19, relativeTo: .headline)).lineLimit(1).minimumScaleFactor(0.7)
-                if let line = e.manifest.line { Text(line).font(Z.text(13.5)).foregroundStyle(Z.soft).lineLimit(2).fixedSize(horizontal: false, vertical: true) }
+                if let line = e.line { Text(line).font(Z.text(13.5)).foregroundStyle(Z.soft).fixedSize(horizontal: false, vertical: true) }
             }
             Spacer(minLength: 8)
             Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold))
