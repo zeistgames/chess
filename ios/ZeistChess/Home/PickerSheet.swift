@@ -242,9 +242,13 @@ struct TimeChoice: View {
     @Binding var time: String
     @Binding var minutes: Int
     @Binding var increment: Int
+    @Environment(\.dynamicTypeSize) private var type
+    /// At the accessibility text sizes four pills to a row no longer fit: each group's name goes above its pills,
+    /// two to a row, and a name may wrap.
+    private var big: Bool { type.isAccessibilitySize }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: big ? 14 : 8) {
             line(nil, [("", "No clock")])
             ForEach(TimeControl.presets, id: \.0) { kind, controls in
                 line(kind.name, controls.map { ($0.pgn, $0.name) })
@@ -263,28 +267,41 @@ struct TimeChoice: View {
         .animation(.easeOut(duration: 0.2), value: time == "custom")
     }
 
-    private func line(_ label: String?, _ options: [(String, String)]) -> some View {
-        HStack(spacing: 6) {
-            Text(label ?? "").font(Z.text(13)).foregroundStyle(Z.dim).frame(width: 52, alignment: .leading).accessibilityHidden(true)
-            ForEach(options, id: \.0) { code, name in
-                let on = time == code
-                Button {
-                    if !on { time = code; Feel.shared.select() }
-                } label: {
-                    Text(name).font(Z.medium(14)).lineLimit(1).minimumScaleFactor(0.8)
-                        .foregroundStyle(on ? Z.ground : Z.soft)
-                        .frame(maxWidth: .infinity, minHeight: 38)
-                        .background(Capsule().fill(on ? Z.ink : Z.faint))
-                        .contentShape(Capsule())
+    @ViewBuilder private func line(_ label: String?, _ options: [(String, String)]) -> some View {
+        if big {
+            VStack(alignment: .leading, spacing: 6) {
+                if let label { Text(label).font(Z.text(13)).foregroundStyle(Z.dim).accessibilityHidden(true) }
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], alignment: .leading, spacing: 6) {
+                    ForEach(options, id: \.0) { code, name in pill(label, code, name) }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(label.map { "\($0), \(name)" } ?? name)
-                .accessibilityAddTraits(on ? .isSelected : [])
-                .accessibilityIdentifier("time-\(code.isEmpty ? "none" : code)")
             }
-            if options.count < 4 { ForEach(0..<(4 - options.count), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) } }
+            .animation(.easeOut(duration: 0.15), value: time)
+        } else {
+            HStack(spacing: 6) {
+                Text(label ?? "").font(Z.text(13)).foregroundStyle(Z.dim).frame(width: 52, alignment: .leading).accessibilityHidden(true)
+                ForEach(options, id: \.0) { code, name in pill(label, code, name) }
+                if options.count < 4 { ForEach(0..<(4 - options.count), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) } }
+            }
+            .animation(.easeOut(duration: 0.15), value: time)
         }
-        .animation(.easeOut(duration: 0.15), value: time)
+    }
+
+    private func pill(_ label: String?, _ code: String, _ name: String) -> some View {
+        let on = time == code
+        return Button {
+            if !on { time = code; Feel.shared.select() }
+        } label: {
+            Text(name).font(Z.medium(14)).lineLimit(big ? 2 : 1).minimumScaleFactor(0.8).multilineTextAlignment(.center)
+                .foregroundStyle(on ? Z.ground : Z.soft)
+                .padding(.horizontal, big ? 10 : 0).padding(.vertical, big ? 8 : 0)
+                .frame(maxWidth: .infinity, minHeight: 38)
+                .background(Capsule().fill(on ? Z.ink : Z.faint))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label.map { "\($0), \(name)" } ?? name)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("time-\(code.isEmpty ? "none" : code)")
     }
 }
 
