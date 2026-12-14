@@ -220,6 +220,28 @@ final class LessonModelTests: XCTestCase {
         XCTAssertEqual(m.index, 2)
     }
 
+    /// A fast double tap on Next (two taps a moment apart) goes on one step. The second tap lands on a step that has
+    /// only just opened; it must not show that step's answer, or the line under the board would be the after line of
+    /// a move the player never saw asked for.
+    func testADoubleNextGoesOnOneStep() async throws {
+        let m = LessonModel(lesson: lib.lesson("checkmates-scholars-mate")!, store: store, pace: 1)
+        await m.start()
+        try await Task.sleep(for: .seconds(0.5))
+        XCTAssertEqual(m.phase, .solved, "a show step, read")
+        Task { await m.next() }
+        try await Task.sleep(for: .milliseconds(60))
+        Task { await m.next() }
+        try await Task.sleep(for: .seconds(0.8))
+        XCTAssertEqual(m.index, 1)
+        XCTAssertEqual(m.phase, .ready, "the step waits for the player")
+        XCTAssertEqual(m.played, [], "its answer was not shown")
+        XCTAssertEqual(m.line, "White to move.")
+        // A Next once the step has been up a moment shows the answer, as before.
+        await m.next()
+        XCTAssertEqual(m.index, 2)
+        XCTAssertEqual(m.line, "The bishop on c4 looks straight at f7.")
+    }
+
     func testReduceMotionKeepsTheTimeToRead() {
         XCTAssertEqual(LessonModel.delay(1.0, pace: 1), 1.0, "pauses keep their length")
         XCTAssertEqual(LessonModel.delay(0.5, pace: 1), 0.5)

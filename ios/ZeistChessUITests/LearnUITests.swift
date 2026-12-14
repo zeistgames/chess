@@ -65,6 +65,31 @@ final class LearnUITests: XCTestCase {
     }
 }
 
+/// A double tap on Next goes on one step, and the line under the board is that step's.
+final class LearnDoubleNextUITests: XCTestCase {
+    func testADoubleTapOnNextGoesOnOneStep() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-reset", "-lessons", LearnUITests.fixtures, "-pick.side", "white"]
+        app.launch()
+        app.tabBars.buttons["Learn"].tap()
+        let course = Lesson.any(app, "course-checkmates")
+        XCTAssertTrue(course.waitForExistence(timeout: 10))
+        course.tap()
+        Lesson.any(app, "lesson-checkmates-scholars-mate").tap()
+        XCTAssertTrue(app.staticTexts["lesson-text"].waitForExistence(timeout: 5))
+        XCTAssertTrue(Lesson.step(app, 1, of: 6))
+        let next = app.buttons["lesson-next"]
+        _ = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: next)], timeout: 8)
+        Thread.sleep(forTimeInterval: 0.5)
+        next.doubleTap()
+        Thread.sleep(forTimeInterval: 2)
+        // Read now, not waited for: the state two seconds on must already be right.
+        XCTAssertEqual(Lesson.any(app, "lesson-dots").label, "Step 2 of 6", "one step on")
+        XCTAssertEqual(app.staticTexts["lesson-status"].label, "White to move.")
+        XCTAssertTrue(Lesson.any(app, "sq-f1").label.contains("white bishop"), "the step's move is still the player's to find")
+    }
+}
+
 /// Driving a lesson through the board and the bar.
 enum Lesson {
     static func any(_ app: XCUIApplication, _ id: String) -> XCUIElement { app.descendants(matching: .any)[id] }

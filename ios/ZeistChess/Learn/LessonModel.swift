@@ -4,7 +4,8 @@ import UIKit
 
 /// A lesson being played, step by step (docs/LESSONS.md). A show step is read, a move step wants one of its moves,
 /// a pick step wants squares tapped. A wrong move goes back with a plain line; Hint gives the hint, then the move;
-/// Next is never locked: on an unsolved step it shows the answer, and once the step is done it goes on. After the
+/// Next is never locked: on an unsolved step it shows the answer, and once the step is done it goes on (a tap in the
+/// first moment after a step is put up is taken as the second of a double tap, and ignored). After the
 /// right move (and its reply) or the last right tap, the lesson goes on by itself after a short pause, the after line
 /// staying under the board until the player's next move or tap. Back steps to the step before, shown as it was left. The step in hand is kept, so leaving and coming back resumes there.
 /// The rules come from core (the same rules as games and puzzles): no engine is involved.
@@ -70,6 +71,11 @@ final class LessonModel: BoardModel {
     /// next step's words are not cut off.
     var voiceOver: () -> Bool = { UIAccessibility.isVoiceOverRunning }
     private var token = 0
+    /// When the step in hand was put up for the player (ready, or done and waiting for Next).
+    private var shownAt = ContinuousClock.now
+    /// A Next this soon after a step is put up is the second tap of a double tap, meant for the step before: it
+    /// would show the answer of a step the player has not seen. Scaled by pace, like the pauses (0 in tests).
+    static let settle = 0.35
     private var nextID = 0
     private var started = false
 
@@ -232,6 +238,7 @@ final class LessonModel: BoardModel {
             if step.kind == .move { line = turnLine }
             if let carry, step.kind != .show || line.isEmpty { line = carry; carried = true }
             if step.kind == .show { done() } else { phase = .ready }
+            shownAt = .now
         } catch {
             guard t == token else { return }
             phase = .broken
@@ -241,6 +248,8 @@ final class LessonModel: BoardModel {
 
     /// Next: on a step not yet done, the answer; on a done step, the step after (or the end).
     func next() async {
+        let settle = Self.delay(Self.settle, pace: pace)
+        guard settle <= 0 || ContinuousClock.now - shownAt >= .seconds(settle) else { return }
         switch phase {
         case .ready:
             switch step.kind {
@@ -275,6 +284,7 @@ final class LessonModel: BoardModel {
         selected = nil
         promoting = nil
         phase = .solved
+        shownAt = .now
         store.at(lesson.id, step: n)
     }
 
