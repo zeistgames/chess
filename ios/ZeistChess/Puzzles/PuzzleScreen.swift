@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Puzzles: a puzzle straight away, not a menu. Under the title, two quiet entries, Today and Themes; then whose move
+/// Puzzles: a puzzle straight away, not a menu. Under the title, two quiet entries, Dailies and Themes; then whose move
 /// it is, the board, a quiet line, and the puzzle's controls as plain parts of the page (the dock is the one bar at
-/// the bottom of this screen). Unrated: no timer, no score; the only count is Today's days in a row.
+/// the bottom of this screen). Unrated: no timer, no score; the only count is the daily days in a row.
 struct PuzzleScreen: View {
     @Binding var path: [Route]
     @State private var model = PuzzleScreen.shared
@@ -56,7 +56,7 @@ struct PuzzleScreen: View {
         .padding(.top, 6)
     }
 
-    /// Side by side, one row (Today shortens its words to fit); one above the other only at accessibility text sizes.
+    /// Side by side, one row (Dailies shortens its words to fit); one above the other only at accessibility text sizes.
     @ViewBuilder private var entries: some View {
         if typeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 8) {
@@ -112,13 +112,13 @@ struct TodayEntry: View {
                 let full = today.count > 0 ? "\(date) · \(PuzzleToday.inARow(today.count))" : date
                 let short = DailyCalendar.date(of: d, start: start).map { DailyCalendar.sayShort($0) } ?? date
                 ViewThatFits(in: .horizontal) {
-                    Entry(symbol: "calendar", title: "Today", detail: full, check: today.solved, action: action)
-                    Entry(symbol: "calendar", title: "Today", detail: today.count > 0 ? "\(short) · \(today.count) in a row" : short, check: today.solved, action: action)
-                    Entry(symbol: "calendar", title: "Today", detail: today.count > 0 ? "\(today.count) in a row" : short, check: today.solved, action: action)
+                    Entry(symbol: "calendar", title: "Dailies", detail: full, check: today.solved, action: action)
+                    Entry(symbol: "calendar", title: "Dailies", detail: today.count > 0 ? "\(short) · \(today.count) in a row" : short, check: today.solved, action: action)
+                    Entry(symbol: "calendar", title: "Dailies", detail: today.count > 0 ? "\(today.count) in a row" : short, check: today.solved, action: action)
                 }
                 // The same words for VoiceOver whichever form fits.
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(["Today", full, today.solved ? "Solved" : nil].compactMap { $0 }.joined(separator: ", "))
+                .accessibilityLabel(["Dailies", full, today.solved ? "Solved" : nil].compactMap { $0 }.joined(separator: ", "))
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { action() }
                 .accessibilityIdentifier("puzzles-today")

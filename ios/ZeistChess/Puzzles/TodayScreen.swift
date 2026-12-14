@@ -31,7 +31,7 @@ struct TodayScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PuzzleTop(label: isToday ? "Today" : "Daily puzzle", title: dateText, path: $path)
+            PuzzleTop(label: isToday ? "Dailies" : "Daily puzzle", title: dateText, path: $path)
             ScrollView {
                 VStack(spacing: 0) {
                     if let model {
