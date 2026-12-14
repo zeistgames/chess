@@ -36,6 +36,20 @@ final class DailyFromTests: XCTestCase {
         XCTAssertNil(DailyFrom.read(Data("not json".utf8)))
     }
 
+    func testOnlyAPaddedDateReads() async throws {
+        XCTAssertNil(DailyFrom.read(Data(#"{"from":"2026-2-1"}"#.utf8)), "not zero-padded: would sort after 2026-10-01")
+        XCTAssertNil(DailyFrom.read(Data(#"{"from":"2026-02-01T00:00"}"#.utf8)))
+        XCTAssertNil(DailyFrom.read(Data(#"{"from":" 2026-02-01"}"#.utf8)))
+        let d = fresh()
+        DailyFrom.apply("2026-10-01", d)
+        progress().save(d, owner: nil)
+        answer(#"{"from":"2026-2-1"}"#)
+        let changed = await DailyFrom.refresh(d)
+        XCTAssertFalse(changed)
+        XCTAssertEqual(DailyFrom.current(d), "2026-10-01")
+        XCTAssertNotNil(try XCTUnwrap(PuzzleProgress.stored(d, owner: nil)).daily)
+    }
+
     func testNoDailyBeforeAnyAnswerOrWhileHeld() {
         let d = fresh()
         let list = PuzzleDailyList(start: "2026-11-30", puzzles: [Puzzle(id: "a", fen: "8/8/8/8/8/8/8/K6k w - - 0 1", moves: ["a1a2", "h1h2"], mate: 0, band: 2)])

@@ -40,13 +40,15 @@ enum DailyFrom {
     nonisolated static func read(_ data: Data) -> String?? {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let v = root["from"] else { return nil }
         if v is NSNull { return .some(nil) }
-        guard let s = v as? String, DailyCalendar.parse(s) != nil else { return nil }
+        // Only YYYY-MM-DD, zero-padded, so dates compare in order as text (apply); DailyCalendar.parse alone would
+        // take "2026-2-1", which sorts after "2026-10-01".
+        guard let s = v as? String, s.wholeMatch(of: #/\d{4}-\d{2}-\d{2}/#) != nil, DailyCalendar.parse(s) != nil else { return nil }
         return .some(s)
     }
 
     /// The last date heard, through any hold since. Before this key existed the last answer was the only record.
     static func lastDate(_ defaults: UserDefaults = .standard) -> String? {
-        if let s = defaults.string(forKey: lastKey), DailyCalendar.parse(s) != nil { return s }
+        if let s = defaults.string(forKey: lastKey), s.wholeMatch(of: #/\d{4}-\d{2}-\d{2}/#) != nil, DailyCalendar.parse(s) != nil { return s }
         return current(defaults)
     }
 
